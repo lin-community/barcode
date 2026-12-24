@@ -1,0 +1,493 @@
+//! QR Code finder pattern detector (1:1:3:1:1 + cross-check), alignment refiner, and homography grid sampler.
+
+import core.math
+
+/// Detected finder pattern center and estimated module pitch in pixels.
+pub struct FinderPattern {
+	pub x: F64
+	pub y: F64
+	pub moduleSize: F64
+	pub count: I64
+}
+
+/// Ordered QR detection geometry (top-left, top-right, bottom-left, optional bottom-right / alignment).
+pub struct QrQuad {
+	pub tl: FinderPattern
+	pub tr: FinderPattern
+	pub bl: FinderPattern
+	pub brCorner: Point
+	pub tlCorner: Point
+	pub trCorner: Point
+	pub blCorner: Point
+	pub dimension: I64
+}
+
+@NoGC
+fun CheckRatio11311(c0: I64, c1: I64, c2: I64, c3: I64, c4: I64) -> Bool {
+	let total = c0 + c1 + c2 + c3 + c4
+	if total < 7 { return false }
+	let modSize = total as F64 / 7.0
+	let maxVar = modSize * 0.65
+	math.Abs(c0 as F64 - modSize) < maxVar && math.Abs(c1 as F64 - modSize) < maxVar && math.Abs(c2 as F64 - 3.0 * modSize) < maxVar * 2.2 && math.Abs(c3 as F64 - modSize) < maxVar && math.Abs(c4 as F64 - modSize) < maxVar
+}
+
+@NoGC
+fun CenterFromEnd(c0: I64, c1: I64, c2: I64, c3: I64, c4: I64, end: I64) -> F64 {
+	(end - c4 - c3) as F64 - c2 as F64 * 0.5
+}
+
+@NoGC
+fun CrossCheckVertical(m: BitMatrix, startI: I64, centerJ: I64, maxCount: I64, origTotal: I64) -> F64 {
+	let maxI = m.height
+	var s0: I64 = 0
+	var s1: I64 = 0
+	var s2: I64 = 0
+	var s3: I64 = 0
+	var s4: I64 = 0
+	var i = startI
+	for i >= 0 && MatrixGet(m, centerJ, i) {
+		s2 += 1
+		i -= 1
+	}
+	if i < 0 { return -1.0 }
+	for i >= 0 && !MatrixGet(m, centerJ, i) && s1 <= maxCount {
+		s1 += 1
+		i -= 1
+	}
+	if i < 0 || s1 > maxCount { return -1.0 }
+	for i >= 0 && MatrixGet(m, centerJ, i) && s0 <= maxCount {
+		s0 += 1
+		i -= 1
+	}
+	if s0 > maxCount { return -1.0 }
+
+	i = startI + 1
+	for i < maxI && MatrixGet(m, centerJ, i) {
+		s2 += 1
+		i += 1
+	}
+	if i == maxI { return -1.0 }
+	for i < maxI && !MatrixGet(m, centerJ, i) && s3 < maxCount {
+		s3 += 1
+		i += 1
+	}
+	if i == maxI || s3 >= maxCount { return -1.0 }
+	for i < maxI && MatrixGet(m, centerJ, i) && s4 < maxCount {
+		s4 += 1
+		i += 1
+	}
+	if s4 >= maxCount { return -1.0 }
+	let total = s0 + s1 + s2 + s3 + s4
+	if 5 * math.AbsI64(total - origTotal) >= 3 * origTotal { return -1.0 }
+	if !CheckRatio11311(s0, s1, s2, s3, s4) { return -1.0 }
+	CenterFromEnd(s0, s1, s2, s3, s4, i)
+}
+
+@NoGC
+fun CrossCheckHorizontal(m: BitMatrix, startJ: I64, centerI: I64, maxCount: I64, origTotal: I64) -> F64 {
+	let maxJ = m.width
+	var s0: I64 = 0
+	var s1: I64 = 0
+	var s2: I64 = 0
+	var s3: I64 = 0
+	var s4: I64 = 0
+	var j = startJ
+	for j >= 0 && MatrixGet(m, j, centerI) {
+		s2 += 1
+		j -= 1
+	}
+	if j < 0 { return -1.0 }
+	for j >= 0 && !MatrixGet(m, j, centerI) && s1 <= maxCount {
+		s1 += 1
+		j -= 1
+	}
+	if j < 0 || s1 > maxCount { return -1.0 }
+	for j >= 0 && MatrixGet(m, j, centerI) && s0 <= maxCount {
+		s0 += 1
+		j -= 1
+	}
+	if s0 > maxCount { return -1.0 }
+
+	j = startJ + 1
+	for j < maxJ && MatrixGet(m, j, centerI) {
+		s2 += 1
+		j += 1
+	}
+	if j == maxJ { return -1.0 }
+	for j < maxJ && !MatrixGet(m, j, centerI) && s3 < maxCount {
+		s3 += 1
+		j += 1
+	}
+	if j == maxJ || s3 >= maxCount { return -1.0 }
+	for j < maxJ && MatrixGet(m, j, centerI) && s4 < maxCount {
+		s4 += 1
+		j += 1
+	}
+	if s4 >= maxCount { return -1.0 }
+	let total = s0 + s1 + s2 + s3 + s4
+	if 5 * math.AbsI64(total - origTotal) >= 3 * origTotal { return -1.0 }
+	if !CheckRatio11311(s0, s1, s2, s3, s4) { return -1.0 }
+	CenterFromEnd(s0, s1, s2, s3, s4, j)
+}
+
+fun MergeCandidate(var list: List[FinderPattern], cx: F64, cy: F64, modSize: F64) {
+	var i: I64 = 0
+	for i < list.Len() {
+		let p = list[i]
+		let distMax = if modSize > p.moduleSize { modSize } else { p.moduleSize }
+		if math.Abs(cy - p.y) <= distMax * 2.0 && math.Abs(cx - p.x) <= distMax * 2.0 && math.Abs(modSize - p.moduleSize) <= distMax * 1.2 {
+			let c = p.count + 1
+			list[i] = FinderPattern{
+				x: (p.x * p.count as F64 + cx) / c as F64
+				y: (p.y * p.count as F64 + cy) / c as F64
+				moduleSize: (p.moduleSize * p.count as F64 + modSize) / c as F64
+				count: c
+			}
+			return
+		}
+		i += 1
+	}
+	if list.Len() < 128 {
+		list.Push(FinderPattern{
+			x: cx
+			y: cy
+			moduleSize: modSize
+			count: 1
+		})
+	}
+}
+
+/// Scans `m` for QR 1:1:3:1:1 finder pattern candidates.
+pub fun FindFinderPatterns(m: BitMatrix, tryHarder: Bool) -> List[FinderPattern] {
+	var patterns: List[FinderPattern] = []
+	let maxI = m.height
+	let maxJ = m.width
+	var iSkip = 3 * maxI / (4 * 57)
+	if iSkip < 2 || tryHarder {
+		iSkip = 1
+	}
+	if maxI > 600 && !tryHarder && iSkip < 3 {
+		iSkip = 3
+	}
+
+	var i = iSkip - 1
+	for i < maxI {
+		var c0: I64 = 0
+		var c1: I64 = 0
+		var c2: I64 = 0
+		var c3: I64 = 0
+		var c4: I64 = 0
+		var state: I64 = 0
+		var j: I64 = 0
+		for j < maxJ {
+			if MatrixGet(m, j, i) {
+				if state & 1 == 1 {
+					state += 1
+				}
+				match state {
+					0 => c0 += 1
+					2 => c2 += 1
+					_ => c4 += 1
+				}
+			} else {
+				if state & 1 == 0 {
+					if state == 4 {
+						if CheckRatio11311(c0, c1, c2, c3, c4) {
+							let total = c0 + c1 + c2 + c3 + c4
+							let cx0 = CenterFromEnd(c0, c1, c2, c3, c4, j)
+							let cy = CrossCheckVertical(m, i, cx0 as I64, c2, total)
+							if cy >= 0.0 {
+								let cx = CrossCheckHorizontal(m, cx0 as I64, cy as I64, c2, total)
+								if cx >= 0.0 {
+									MergeCandidate(var patterns, cx, cy, total as F64 / 7.0)
+								}
+							}
+						}
+						c0 = c2
+						c1 = c3
+						c2 = c4
+						c3 = 1
+						c4 = 0
+						state = 3
+					} else {
+						state += 1
+						match state {
+							1 => c1 += 1
+							_ => c3 += 1
+						}
+					}
+				} else {
+					match state {
+						1 => c1 += 1
+						_ => c3 += 1
+					}
+				}
+			}
+			j += 1
+		}
+		if CheckRatio11311(c0, c1, c2, c3, c4) {
+			let total = c0 + c1 + c2 + c3 + c4
+			let cx0 = CenterFromEnd(c0, c1, c2, c3, c4, maxJ)
+			let cy = CrossCheckVertical(m, i, cx0 as I64, c2, total)
+			if cy >= 0.0 {
+				let cx = CrossCheckHorizontal(m, cx0 as I64, cy as I64, c2, total)
+				if cx >= 0.0 {
+					MergeCandidate(var patterns, cx, cy, total as F64 / 7.0)
+				}
+			}
+		}
+		i += iSkip
+	}
+	// Keep only patterns confirmed at least twice when possible.
+	let strong: List[FinderPattern] = []
+	var k: I64 = 0
+	for k < patterns.Len() {
+		if patterns[k].count >= 2 {
+			strong.Push(patterns[k])
+		}
+		k += 1
+	}
+	if strong.Len() >= 3 {
+		strong
+	} else {
+		patterns
+	}
+}
+
+@NoGC
+fun Dist2(ax: F64, ay: F64, bx: F64, by: F64) -> F64 {
+	let dx = ax - bx
+	let dy = ay - by
+	dx * dx + dy * dy
+}
+
+/// Ordered finder triplet `(topLeft, topRight, bottomLeft)`.
+pub struct FinderTriplet {
+	pub tl: FinderPattern
+	pub tr: FinderPattern
+	pub bl: FinderPattern
+}
+
+/// Orders 3 finder patterns into `FinderTriplet{ tl, tr, bl }` using hypotenuse & cross product.
+pub fun OrderFinderTriplet(p0: FinderPattern, p1: FinderPattern, p2: FinderPattern) -> FinderTriplet {
+	let d01 = Dist2(p0.x, p0.y, p1.x, p1.y)
+	let d12 = Dist2(p1.x, p1.y, p2.x, p2.y)
+	let d02 = Dist2(p0.x, p0.y, p2.x, p2.y)
+	var b = p0
+	var a = p1
+	var c = p2
+	if d12 >= d01 && d12 >= d02 {
+		b = p0
+		a = p1
+		c = p2
+	} else if d02 >= d01 && d02 >= d12 {
+		b = p1
+		a = p0
+		c = p2
+	} else {
+		b = p2
+		a = p0
+		c = p1
+	}
+	// In image coordinates (+Y down), (c - b) x (a - b) > 0 means a is BL and c is TR; swap so (TR, BL) is clockwise.
+	let cross = (c.x - b.x) * (a.y - b.y) - (c.y - b.y) * (a.x - b.x)
+	if cross > 0.0 {
+		FinderTriplet{ tl: b; tr: c; bl: a }
+	} else {
+		FinderTriplet{ tl: b; tr: a; bl: c }
+	}
+}
+
+/// Searches for a 1:1:1 dark-light-dark alignment pattern near `(estX, estY)`.
+@NoGC
+pub fun FindAlignmentNear(m: BitMatrix, estX: F64, estY: F64, modSize: F64, searchRadius: I64) -> ?Point {
+	let cx = estX as I64
+	let cy = estY as I64
+	var x0 = cx - searchRadius
+	var y0 = cy - searchRadius
+	var x1 = cx + searchRadius
+	var y1 = cy + searchRadius
+	if x0 < 0 {
+		x0 = 0
+	}
+	if y0 < 0 {
+		y0 = 0
+	}
+	if x1 >= m.width {
+		x1 = m.width - 1
+	}
+	if y1 >= m.height {
+		y1 = m.height - 1
+	}
+
+	var bestScore: F64 = 1e18
+	var bestX: F64 = -1.0
+	var bestY: F64 = -1.0
+	var y = y0
+	for y <= y1 {
+		var c0: I64 = 0 // light
+		var c1: I64 = 0 // dark (center)
+		var c2: I64 = 0 // light
+		var state: I64 = 0
+		var x = x0
+		for x <= x1 {
+			if !MatrixGet(m, x, y) {
+				if state == 0 {
+					c0 += 1
+				} else if state == 1 {
+					state = 2
+					c2 = 1
+				} else {
+					c2 += 1
+				}
+			} else {
+				if state == 0 && c0 > 0 {
+					state = 1
+					c1 = 1
+				} else if state == 1 {
+					c1 += 1
+				} else if state == 2 {
+					let avg = (c0 + c1 + c2) as F64 / 3.0
+					if math.Abs(avg - modSize) <= modSize * 0.65 && math.Abs(c0 as F64 - avg) <= avg * 0.65 && math.Abs(c1 as F64 - avg) <= avg * 0.65 && math.Abs(c2 as F64 - avg) <= avg * 0.65 {
+						let fx = (x - c2) as F64 - c1 as F64 * 0.5
+						let ix = fx as I64
+						// Verify vertical LIGHT-DARK-LIGHT and outer DARK border ring.
+						if MatrixGet(m, ix, y) {
+							var vMid: I64 = 1
+							var vy = y - 1
+							for vy >= y0 && MatrixGet(m, ix, vy) {
+								vMid += 1
+								vy -= 1
+							}
+							var vTopL: I64 = 0
+							for vy >= y0 && !MatrixGet(m, ix, vy) {
+								vTopL += 1
+								vy -= 1
+							}
+							let topDark = vy >= y0 && MatrixGet(m, ix, vy)
+							vy = y + 1
+							for vy <= y1 && MatrixGet(m, ix, vy) {
+								vMid += 1
+								vy += 1
+							}
+							var vBotL: I64 = 0
+							for vy <= y1 && !MatrixGet(m, ix, vy) {
+								vBotL += 1
+								vy += 1
+							}
+							let botDark = vy <= y1 && MatrixGet(m, ix, vy)
+							let vAvg = (vTopL + vMid + vBotL) as F64 / 3.0
+							if topDark && botDark && vTopL > 0 && vBotL > 0 && math.Abs(vAvg - modSize) <= modSize * 0.65 {
+								let fy = (vy - vBotL) as F64 - vMid as F64 * 0.5
+								let d = Dist2(fx, fy, estX, estY)
+								if d < bestScore {
+									bestScore = d
+									bestX = fx
+									bestY = fy
+								}
+							}
+						}
+					}
+					c0 = c2
+					c1 = 1
+					c2 = 0
+					state = 1
+				}
+			}
+			x += 1
+		}
+		y += 1
+	}
+	if bestX >= 0.0 {
+		.Some(Point{ x: bestX as F32; y: bestY as F32 })
+	} else {
+		.None
+	}
+}
+
+/// Estimates QR symbol dimension (`21 + 4*(v-1)`) from 3 ordered finder patterns.
+@NoGC
+pub fun EstimateQrDimension(tl: FinderPattern, tr: FinderPattern, bl: FinderPattern) -> I64 {
+	let modSize = (tl.moduleSize + tr.moduleSize + bl.moduleSize) / 3.0
+	if modSize < 0.5 { return 0 }
+	let topDist = math.Sqrt(Dist2(tl.x, tl.y, tr.x, tr.y)) / modSize
+	let leftDist = math.Sqrt(Dist2(tl.x, tl.y, bl.x, bl.y)) / modSize
+	var dim = ((topDist + leftDist) * 0.5 + 0.5) as I64 + 7
+	let rem = dim % 4
+	if rem == 0 {
+		dim += 1
+	} else if rem == 2 {
+		dim -= 1
+	} else if rem == 3 {
+		dim += 2
+	}
+	if dim < 21 {
+		dim = 21
+	}
+	if dim > 177 { return 0 }
+	dim
+}
+
+/// Samples a `dimension x dimension` QR bit grid from `src` using perspective homography.
+pub fun SampleQrGrid(src: BitMatrix, quad: QrQuad) -> ?BitMatrix {
+	let dim = quad.dimension
+	if dim < 21 || dim > 177 || (dim - 17) % 4 != 0 { return .None }
+	let srcX = dim as F64 - 3.5
+	let modSize = (quad.tl.moduleSize + quad.tr.moduleSize + quad.bl.moduleSize) / 3.0
+	var alignX = dim as F64 - 3.5
+	var alignY = dim as F64 - 3.5
+	var px3 = quad.tr.x - quad.tl.x + quad.bl.x
+	var py3 = quad.tr.y - quad.tl.y + quad.bl.y
+
+	if dim >= 25 {
+		let ratio = (dim - 10) as F64 / (dim - 7) as F64
+		let estX = quad.tl.x + (px3 - quad.tl.x) * ratio
+		let estY = quad.tl.y + (py3 - quad.tl.y) * ratio
+		let radius = math.MaxI64((modSize * 6.0) as I64, 12)
+		match FindAlignmentNear(src, estX, estY, modSize, radius) {
+			.Some(ap) => {
+				alignX = dim as F64 - 6.5
+				alignY = dim as F64 - 6.5
+				px3 = ap.x as F64
+				py3 = ap.y as F64
+			}
+			.None => {
+				alignX = srcX
+				alignY = srcX
+			}
+		}
+	}
+
+	let h = Homography.QuadToQuad(3.5, 3.5, srcX, 3.5, alignX, alignY, 3.5, srcX, quad.tl.x, quad.tl.y, quad.tr.x, quad.tr.y, px3, py3, quad.bl.x, quad.bl.y)
+	var grid = NewBitMatrix(dim, dim)
+	var y: I64 = 0
+	for y < dim {
+		let fy = y as F64 + 0.5
+		var x: I64 = 0
+		for x < dim {
+			let fx = x as F64 + 0.5
+			let pt = h.Transform(fx, fy)
+			let ix = pt.x as I64
+			let iy = pt.y as I64
+			if ix >= 0 && iy >= 0 && ix < src.width && iy < src.height {
+				MatrixSet(var grid, x, y, MatrixGet(src, ix, iy))
+			} else {
+				return .None
+			}
+			x += 1
+		}
+		y += 1
+	}
+	.Some(grid)
+}
+
+/// Computes the 4 outer corner `Point`s of a QR symbol given its ordered finder triplet.
+pub fun ComputeQrCorners(tl: FinderPattern, tr: FinderPattern, bl: FinderPattern, dim: I64) -> List[Point] {
+	let h = Homography.QuadToQuad(3.5, 3.5, dim as F64 - 3.5, 3.5, dim as F64 - 3.5, dim as F64 - 3.5, 3.5, dim as F64 - 3.5, tl.x, tl.y, tr.x, tr.y, tr.x - tl.x + bl.x, tr.y - tl.y + bl.y, bl.x, bl.y)
+	let d = dim as F64
+	let c0 = h.Transform(0.0, 0.0)
+	let c1 = h.Transform(d, 0.0)
+	let c2 = h.Transform(d, d)
+	let c3 = h.Transform(0.0, d)
+	[c0, c1, c2, c3]
+}

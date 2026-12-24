@@ -1,0 +1,417 @@
+//! Code 39 (Full ASCII + optional Mod-43) and Code 93 (Full ASCII + dual Mod-47 `C`/`K`) encoders/decoders.
+
+// --- Code 39 ---
+const C39_ALPHABET: Slice[U8] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-. $/+%*"
+// 44 symbols x 9 runs (1=narrow, 2=wide; 3 wide elements per symbol; index 43 is '*').
+const C39_PATTERNS: Slice[U8] = [1u8, 1u8, 1u8, 2u8, 2u8, 1u8, 2u8, 1u8, 1u8, 2u8, 1u8, 1u8, 2u8, 1u8, 1u8, 1u8, 1u8, 2u8, 1u8, 1u8, 2u8, 2u8, 1u8, 1u8, 1u8, 1u8, 2u8, 2u8, 1u8, 2u8, 2u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 2u8, 2u8, 1u8, 1u8, 1u8, 2u8, 2u8, 1u8, 1u8, 2u8, 2u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 2u8, 2u8, 2u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 2u8, 1u8, 1u8, 2u8, 1u8, 2u8, 2u8, 1u8, 1u8, 2u8, 1u8, 1u8, 2u8, 1u8, 1u8, 1u8, 1u8, 2u8, 2u8, 1u8, 1u8, 2u8, 1u8, 1u8, 2u8, 1u8, 1u8, 1u8, 1u8, 2u8, 1u8, 1u8, 2u8, 1u8, 1u8, 2u8, 1u8, 1u8, 2u8, 1u8, 1u8, 2u8, 2u8, 1u8, 2u8, 1u8, 1u8, 2u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 2u8, 2u8, 1u8, 1u8, 2u8, 2u8, 1u8, 1u8, 1u8, 2u8, 2u8, 1u8, 1u8, 1u8, 1u8, 1u8, 2u8, 1u8, 2u8, 2u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 2u8, 2u8, 1u8, 2u8, 2u8, 1u8, 1u8, 1u8, 1u8, 2u8, 2u8, 1u8, 1u8, 1u8, 1u8, 2u8, 1u8, 1u8, 2u8, 2u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 2u8, 2u8, 2u8, 1u8, 1u8, 2u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 2u8, 2u8, 1u8, 1u8, 2u8, 1u8, 1u8, 1u8, 1u8, 2u8, 2u8, 2u8, 1u8, 2u8, 1u8, 1u8, 1u8, 1u8, 2u8, 1u8, 1u8, 1u8, 1u8, 1u8, 2u8, 1u8, 1u8, 2u8, 2u8, 2u8, 1u8, 1u8, 1u8, 2u8, 1u8, 1u8, 2u8, 1u8, 1u8, 1u8, 2u8, 1u8, 2u8, 1u8, 1u8, 2u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 2u8, 2u8, 2u8, 2u8, 1u8, 1u8, 1u8, 1u8, 1u8, 2u8, 2u8, 1u8, 1u8, 1u8, 2u8, 1u8, 1u8, 1u8, 2u8, 2u8, 1u8, 1u8, 1u8, 1u8, 1u8, 2u8, 1u8, 2u8, 2u8, 1u8, 2u8, 2u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 2u8, 1u8, 2u8, 2u8, 1u8, 1u8, 1u8, 1u8, 1u8, 2u8, 2u8, 2u8, 2u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 2u8, 1u8, 1u8, 2u8, 1u8, 1u8, 1u8, 2u8, 2u8, 2u8, 1u8, 1u8, 2u8, 1u8, 1u8, 1u8, 1u8, 1u8, 2u8, 2u8, 1u8, 2u8, 1u8, 1u8, 1u8, 1u8, 1u8, 2u8, 1u8, 1u8, 1u8, 1u8, 2u8, 1u8, 2u8, 2u8, 2u8, 1u8, 1u8, 1u8, 1u8, 2u8, 1u8, 1u8, 1u8, 2u8, 2u8, 1u8, 1u8, 1u8, 2u8, 1u8, 1u8, 1u8, 2u8, 1u8, 2u8, 1u8, 2u8, 1u8, 1u8, 1u8, 1u8, 2u8, 1u8, 2u8, 1u8, 1u8, 1u8, 2u8, 1u8, 1u8, 2u8, 1u8, 1u8, 1u8, 2u8, 1u8, 2u8, 1u8, 1u8, 1u8, 1u8, 2u8, 1u8, 2u8, 1u8, 2u8, 1u8, 1u8, 2u8, 1u8, 1u8, 2u8, 1u8, 2u8, 1u8, 1u8]
+
+// 0
+// 1
+// 2
+// 3
+// 4
+// 5
+// 6
+// 7
+// 8
+// 9
+// A
+// B
+// C
+// D
+// E
+// F
+// G
+// H
+// I
+// J
+// K
+// L
+// M
+// N
+// O
+// P
+// Q
+// R
+// S
+// T
+// U
+// V
+// W
+// X
+// Y
+// Z
+// -
+// .
+// space
+// $
+// /
+// +
+// %
+// *
+
+// --- Code 93 ---
+const C93_ALPHABET: Slice[U8] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-. $/+%abcd"
+// 48 symbols x 6 runs (sum = 9 each; index 47 is start/stop).
+const C93_PATTERNS: Slice[U8] = [1u8, 3u8, 1u8, 1u8, 1u8, 2u8, 1u8, 1u8, 1u8, 2u8, 1u8, 3u8, 1u8, 1u8, 1u8, 3u8, 1u8, 2u8, 1u8, 1u8, 1u8, 4u8, 1u8, 1u8, 1u8, 2u8, 1u8, 1u8, 1u8, 3u8, 1u8, 2u8, 1u8, 2u8, 1u8, 2u8, 1u8, 2u8, 1u8, 3u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 4u8, 1u8, 3u8, 1u8, 2u8, 1u8, 1u8, 1u8, 4u8, 1u8, 1u8, 1u8, 1u8, 2u8, 1u8, 1u8, 1u8, 1u8, 3u8, 2u8, 1u8, 1u8, 2u8, 1u8, 2u8, 2u8, 1u8, 1u8, 3u8, 1u8, 1u8, 2u8, 2u8, 1u8, 1u8, 1u8, 2u8, 2u8, 2u8, 1u8, 2u8, 1u8, 1u8, 2u8, 3u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 2u8, 1u8, 1u8, 3u8, 1u8, 1u8, 2u8, 2u8, 1u8, 2u8, 1u8, 1u8, 2u8, 3u8, 1u8, 1u8, 1u8, 2u8, 2u8, 1u8, 1u8, 2u8, 1u8, 3u8, 2u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 2u8, 3u8, 1u8, 1u8, 1u8, 2u8, 2u8, 2u8, 1u8, 1u8, 1u8, 3u8, 2u8, 1u8, 1u8, 2u8, 1u8, 1u8, 2u8, 2u8, 1u8, 3u8, 1u8, 1u8, 2u8, 1u8, 2u8, 1u8, 2u8, 1u8, 1u8, 2u8, 2u8, 1u8, 2u8, 2u8, 1u8, 1u8, 2u8, 1u8, 1u8, 1u8, 2u8, 2u8, 2u8, 1u8, 1u8, 2u8, 2u8, 1u8, 2u8, 2u8, 1u8, 1u8, 2u8, 1u8, 2u8, 2u8, 2u8, 1u8, 1u8, 1u8, 1u8, 1u8, 2u8, 1u8, 2u8, 2u8, 1u8, 1u8, 2u8, 2u8, 2u8, 1u8, 1u8, 2u8, 2u8, 1u8, 2u8, 1u8, 1u8, 2u8, 3u8, 1u8, 1u8, 1u8, 1u8, 2u8, 1u8, 1u8, 3u8, 1u8, 3u8, 1u8, 1u8, 1u8, 1u8, 2u8, 3u8, 1u8, 1u8, 2u8, 1u8, 1u8, 3u8, 2u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 2u8, 1u8, 3u8, 1u8, 1u8, 1u8, 3u8, 1u8, 2u8, 1u8, 2u8, 1u8, 1u8, 1u8, 3u8, 1u8, 1u8, 2u8, 1u8, 2u8, 2u8, 1u8, 3u8, 1u8, 2u8, 1u8, 1u8, 1u8, 3u8, 1u8, 1u8, 1u8, 2u8, 1u8, 1u8, 2u8, 2u8, 2u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 4u8, 1u8]
+
+@NoGC
+pub fun IndexInSlice(tbl: Slice[U8], b: U8) -> I64 {
+	var i: I64 = 0
+	for i < tbl.Len() {
+		if tbl[i] == b { return i }
+		i += 1
+	}
+	-1
+}
+
+@NoGC
+pub fun MatchSymbol(runs: Slice[I32], off: I64, table: Slice[U8], count: I64, width: I64, maxAvg: F64) -> I64 {
+	var best: I64 = -1
+	var bestVar = maxAvg
+	var i: I64 = 0
+	for i < count {
+		let po = i * width
+		let d = PatternDistance(runs, off, table[po..po + width], width, bestVar, 0.72)
+		if d >= 0.0 && d < bestVar {
+			bestVar = d
+			best = i
+		}
+		i += 1
+	}
+	best
+}
+
+fun ToFullAscii39Or93(b: U8, is93: Bool) -> ?String {
+	let pDollar = if is93 { "a" } else { "$" }
+	let pPct = if is93 { "b" } else { "%" }
+	let pSlash = if is93 { "c" } else { "/" }
+	let pPlus = if is93 { "d" } else { "+" }
+	let v = b as I64
+	if v == 0 { return .Some(pPct + "U") }
+	if v >= 1 && v <= 26 {
+		return .Some(pDollar + String.FromBytes([b'A' + (v - 1) as U8]))
+	}
+	if v >= 27 && v <= 31 {
+		return .Some(pPct + String.FromBytes([b'A' + (v - 27) as U8]))
+	}
+	if v == 32 || v >= 48 && v <= 57 || v >= 65 && v <= 90 || v == 45 || v == 46 {
+		return .Some(String.FromBytes([b]))
+	}
+	if v >= 33 && v <= 44 {
+		return .Some(pSlash + String.FromBytes([b'A' + (v - 33) as U8]))
+	}
+	if v == 47 { return .Some(pSlash + "O") }
+	if v == 58 { return .Some(pSlash + "Z") }
+	if v >= 59 && v <= 63 {
+		return .Some(pPct + String.FromBytes([b'F' + (v - 59) as U8]))
+	}
+	if v == 64 { return .Some(pPct + "V") }
+	if v >= 91 && v <= 95 {
+		return .Some(pPct + String.FromBytes([b'K' + (v - 91) as U8]))
+	}
+	if v == 96 { return .Some(pPct + "W") }
+	if v >= 97 && v <= 122 {
+		return .Some(pPlus + String.FromBytes([b'A' + (v - 97) as U8]))
+	}
+	if v >= 123 && v <= 127 {
+		return .Some(pPct + String.FromBytes([b'P' + (v - 123) as U8]))
+	}
+	.None
+}
+
+fun DecodeFullAscii(raw: Slice[U8], is93: Bool) -> String ! BarcodeError {
+	let pDollar = if is93 { b'a' } else { b'$' }
+	let pPct = if is93 { b'b' } else { b'%' }
+	let pSlash = if is93 { b'c' } else { b'/' }
+	let pPlus = if is93 { b'd' } else { b'+' }
+	let out: List[U8] = []
+	var i: I64 = 0
+	for i < raw.Len() {
+		let c = raw[i]
+		if (c == pDollar || c == pPct || c == pSlash || c == pPlus) && i + 1 < raw.Len() {
+			let n = raw[i + 1]
+			if c == pDollar && n >= b'A' && n <= b'Z' {
+				out.Push(n - b'A' + 1u8)
+			} else if c == pPlus && n >= b'A' && n <= b'Z' {
+				out.Push(n - b'A' + b'a')
+			} else if c == pSlash {
+				if n >= b'A' && n <= b'O' {
+					out.Push(n - b'A' + 33u8)
+				} else if n == b'Z' {
+					out.Push(b':')
+				} else {
+					out.Push(c)
+					out.Push(n)
+				}
+			} else if c == pPct {
+				if n >= b'A' && n <= b'E' {
+					out.Push(n - b'A' + 27u8)
+				} else if n >= b'F' && n <= b'J' {
+					out.Push(n - b'F' + 59u8)
+				} else if n >= b'K' && n <= b'O' {
+					out.Push(n - b'K' + 91u8)
+				} else if n >= b'P' && n <= b'T' {
+					out.Push(n - b'P' + 123u8)
+				} else if n == b'U' {
+					out.Push(0u8)
+				} else if n == b'V' {
+					out.Push(b'@')
+				} else if n == b'W' {
+					out.Push(b'`')
+				} else {
+					out.Push(c)
+					out.Push(n)
+				}
+			} else {
+				out.Push(c)
+				out.Push(n)
+			}
+			i += 2
+		} else {
+			out.Push(c)
+			i += 1
+		}
+	}
+	.Ok(String.FromBytes(out.AsSlice()))
+}
+
+/// Encodes a Code 39 barcode (supports Full ASCII and optional Mod-43 check digit).
+pub fun EncodeCode39(input: String, withMod43: Bool) -> LinearCode ! BarcodeError {
+	let b = input.Bytes()
+	if b.Len() == 0 {
+		return .Err(BarcodeError.InvalidInput("code39: input must not be empty"))
+	}
+	let enc = StringBuilder.New()
+	var i: I64 = 0
+	for i < b.Len() {
+		let ch = b[i]
+		let idx = IndexInSlice(C39_ALPHABET[0..43], ch)
+		if idx >= 0 && ch != b'$' && ch != b'%' && ch != b'/' && ch != b'+' {
+			enc.Append(String.FromBytes([ch]))
+		} else {
+			match ToFullAscii39Or93(ch, false) {
+				.Some(seq) => enc.Append(seq)
+				.None => return .Err(BarcodeError.InvalidInput("code39: non-ASCII character"))
+			}
+		}
+		i += 1
+	}
+	let payload = enc.Build()
+	let pb = payload.Bytes()
+	let syms: List[I64] = [43] // '*'
+	var sum: I64 = 0
+	i = 0
+	for i < pb.Len() {
+		let idx = IndexInSlice(C39_ALPHABET[0..43], pb[i])
+		if idx < 0 {
+			return .Err(BarcodeError.InvalidInput("code39: internal alphabet error"))
+		}
+		syms.Push(idx)
+		sum += idx
+		i += 1
+	}
+	if withMod43 {
+		syms.Push(sum % 43)
+	}
+	syms.Push(43)
+	var mods: List[Bool] = []
+	i = 0
+	for i < syms.Len() {
+		let po = syms[i] * 9
+		AppendPattern(var mods, C39_PATTERNS[po..po + 9], true)
+		if i + 1 < syms.Len() {
+			AppendModules(var mods, 1, false)
+		}
+		i += 1
+	}
+	.Ok(LinearCode{ format: .Code39; text: input; modules: mods })
+}
+
+/// Encodes a Code 93 barcode (Full ASCII + dual Mod-47 `C` and `K` check digits).
+pub fun EncodeCode93(input: String) -> LinearCode ! BarcodeError {
+	let b = input.Bytes()
+	if b.Len() == 0 {
+		return .Err(BarcodeError.InvalidInput("code93: input must not be empty"))
+	}
+	let enc = StringBuilder.New()
+	var i: I64 = 0
+	for i < b.Len() {
+		let ch = b[i]
+		let idx = IndexInSlice(C93_ALPHABET[0..43], ch)
+		if idx >= 0 && ch != b'$' && ch != b'%' && ch != b'/' && ch != b'+' {
+			enc.Append(String.FromBytes([ch]))
+		} else {
+			match ToFullAscii39Or93(ch, true) {
+				.Some(seq) => enc.Append(seq)
+				.None => return .Err(BarcodeError.InvalidInput("code93: non-ASCII character"))
+			}
+		}
+		i += 1
+	}
+	let payload = enc.Build()
+	let pb = payload.Bytes()
+	let syms: List[I64] = []
+	i = 0
+	for i < pb.Len() {
+		let idx = IndexInSlice(C93_ALPHABET[0..47], pb[i])
+		if idx < 0 {
+			return .Err(BarcodeError.InvalidInput("code93: invalid character"))
+		}
+		syms.Push(idx)
+		i += 1
+	}
+	var total: I64 = 0
+	var weight: I64 = 1
+	i = syms.Len() - 1
+	for i >= 0 {
+		total += syms[i] * weight
+		weight += 1
+		if weight > 20 {
+			weight = 1
+		}
+		i -= 1
+	}
+	syms.Push(total % 47)
+	total = 0
+	weight = 1
+	i = syms.Len() - 1
+	for i >= 0 {
+		total += syms[i] * weight
+		weight += 1
+		if weight > 15 {
+			weight = 1
+		}
+		i -= 1
+	}
+	syms.Push(total % 47)
+
+	var mods: List[Bool] = []
+	AppendPattern(var mods, C93_PATTERNS[47 * 6..48 * 6], true)
+	i = 0
+	for i < syms.Len() {
+		let po = syms[i] * 6
+		AppendPattern(var mods, C93_PATTERNS[po..po + 6], true)
+		i += 1
+	}
+	AppendPattern(var mods, C93_PATTERNS[47 * 6..48 * 6], true)
+	AppendModules(var mods, 1, true)
+	.Ok(LinearCode{ format: .Code93; text: input; modules: mods })
+}
+
+/// Attempts to decode a Code 39 barcode from a single row run array.
+pub fun DecodeCode39Row(runs: Slice[I32], starts: Slice[I32], y: I64, imgWidth: I64, reversed: Bool, opts: DecodeOptions) -> ?ScanResult {
+	if !opts.AllowsFormat(.Code39) { return .None }
+	let n = runs.Len()
+	let star = C39_PATTERNS[43 * 9..44 * 9]
+	var pos: I64 = 1
+	for pos + 29 <= n {
+		if PatternDistance(runs, pos, star, 9, 0.35, 0.72) >= 0.0 {
+			let startW = SumRuns(runs, pos, 9)
+			if pos > 0 && runs[pos - 1] as I64 * 3 >= startW {
+				let raw: List[U8] = []
+				var p = pos + 10
+				var stopped = false
+				var endRun = p
+				for p + 9 <= n {
+					let sym = MatchSymbol(runs, p, C39_PATTERNS, 44, 9, 0.35)
+					if sym < 0 { break }
+					if sym == 43 {
+						stopped = true
+						endRun = p + 8
+						break
+					}
+					raw.Push(C39_ALPHABET[sym])
+					p += 10
+				}
+				if stopped && raw.Len() > 0 {
+					let qzAfterOk = endRun + 1 >= n || runs[endRun + 1] as I64 * 3 >= startW
+					if qzAfterOk {
+						let text = match DecodeFullAscii(raw.AsSlice(), false) {
+							.Ok(s) => s
+							.Err(_) => String.FromBytes(raw.AsSlice())
+						}
+						let x0 = starts[pos] as I64
+						let x1 = starts[endRun] as I64 + runs[endRun] as I64
+						return .Some(MakeLinearResult(.Code39, text, y, x0, x1, reversed, imgWidth, opts.parsePayload))
+					}
+				}
+			}
+		}
+		pos += 2
+	}
+	.None
+}
+
+/// Attempts to decode a Code 93 barcode (verifying both C and K Mod-47 check digits) from a row.
+pub fun DecodeCode93Row(runs: Slice[I32], starts: Slice[I32], y: I64, imgWidth: I64, reversed: Bool, opts: DecodeOptions) -> ?ScanResult {
+	if !opts.AllowsFormat(.Code93) { return .None }
+	let n = runs.Len()
+	let startPat = C93_PATTERNS[47 * 6..48 * 6]
+	var pos: I64 = 1
+	for pos + 25 <= n {
+		if PatternDistance(runs, pos, startPat, 6, 0.30, 0.72) >= 0.0 {
+			let syms: List[I64] = []
+			var p = pos + 6
+			var stopped = false
+			var endRun = p
+			for p + 6 <= n {
+				let sym = MatchSymbol(runs, p, C93_PATTERNS, 48, 6, 0.30)
+				if sym < 0 { break }
+				if sym == 47 {
+					if p + 6 < n {
+						stopped = true
+						endRun = p + 6
+					}
+					break
+				}
+				syms.Push(sym)
+				p += 6
+			}
+			if stopped && syms.Len() >= 3 {
+				let dataLen = syms.Len() - 2
+				var total: I64 = 0
+				var weight: I64 = 1
+				var i = dataLen - 1
+				for i >= 0 {
+					total += syms[i] * weight
+					weight += 1
+					if weight > 20 {
+						weight = 1
+					}
+					i -= 1
+				}
+				if total % 47 == syms[dataLen] {
+					total = 0
+					weight = 1
+					i = dataLen
+					for i >= 0 {
+						total += syms[i] * weight
+						weight += 1
+						if weight > 15 {
+							weight = 1
+						}
+						i -= 1
+					}
+					if total % 47 == syms[dataLen + 1] {
+						let raw: List[U8] = []
+						i = 0
+						for i < dataLen {
+							raw.Push(C93_ALPHABET[syms[i]])
+							i += 1
+						}
+						let text = match DecodeFullAscii(raw.AsSlice(), true) {
+							.Ok(s) => s
+							.Err(_) => String.FromBytes(raw.AsSlice())
+						}
+						let x0 = starts[pos] as I64
+						let x1 = starts[endRun] as I64 + runs[endRun] as I64
+						return .Some(MakeLinearResult(.Code93, text, y, x0, x1, reversed, imgWidth, opts.parsePayload))
+					}
+				}
+			}
+		}
+		pos += 2
+	}
+	.None
+}

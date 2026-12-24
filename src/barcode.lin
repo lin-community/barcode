@@ -1,0 +1,307 @@
+//! High-level public entrypoints for `lin-community/barcode`.
+
+/// Package version constant synchronized with `lin.toml`.
+pub const VERSION: String = "0.1.0"
+
+/// Encodes a 1D barcode using the requested Phase 1 linear `BarcodeFormat`.
+pub fun Encode1D(format: BarcodeFormat, input: String) -> LinearCode ! BarcodeError {
+	match format {
+		.Ean13 => EncodeEan13(input)
+		.Ean8 => EncodeEan8(input)
+		.UpcA => EncodeUpcA(input)
+		.UpcE => EncodeUpcE(input)
+		.Code128 => EncodeCode128(input)
+		.Gs1_128 => EncodeGs1_128(input)
+		.Code39 => EncodeCode39(input, false)
+		.Code93 => EncodeCode93(input)
+		.Itf => EncodeItf(input)
+		.Itf14 => EncodeItf14(input)
+		.Codabar => EncodeCodabar(input)
+		_ => .Err(BarcodeError.Unsupported("barcode: format is not a Phase 1 1D barcode"))
+	}
+}
+
+/// Attempts all enabled 1D decoders on a single row run array (forward or reversed).
+fun TryDecode1DRow(runs: Slice[I32], starts: Slice[I32], y: I64, imgWidth: I64, reversed: Bool, opts: DecodeOptions, var out: List[ScanResult]) {
+	match DecodeEanUpcRow(runs, starts, y, imgWidth, reversed, opts) {
+		.Some(r) => out.Push(r)
+		.None => {}
+	}
+	match DecodeCode128Row(runs, starts, y, imgWidth, reversed, opts) {
+		.Some(r) => out.Push(r)
+		.None => {}
+	}
+	match DecodeCode39Row(runs, starts, y, imgWidth, reversed, opts) {
+		.Some(r) => out.Push(r)
+		.None => {}
+	}
+	match DecodeCode93Row(runs, starts, y, imgWidth, reversed, opts) {
+		.Some(r) => out.Push(r)
+		.None => {}
+	}
+	match DecodeItfRow(runs, starts, y, imgWidth, reversed, opts) {
+		.Some(r) => out.Push(r)
+		.None => {}
+	}
+	match DecodeCodabarRow(runs, starts, y, imgWidth, reversed, opts) {
+		.Some(r) => out.Push(r)
+		.None => {}
+	}
+}
+
+/// Scans horizontal rows of `m` with bidirectional (forward + reverse) decoding and multi-row voting.
+pub fun DecodeMulti1DFromBits(m: BitMatrix, opts: DecodeOptions, maxOut: I64) -> List[ScanResult] {
+	let results: List[ScanResult] = []
+	if !opts.AllowsAny1D() || m.height <= 0 || m.width <= 0 { return results }
+	let step = if opts.tryHarder {
+		if m.height > 128 {
+			4
+		} else {
+			2
+		}
+	} else {
+		if m.height > 320 {
+			8
+		} else if m.height > 64 {
+			4
+		} else {
+			2
+		}
+	}
+	var runs = List[I32].WithCapacity(256)
+	var starts = List[I32].WithCapacity(256)
+	var revRuns = List[I32].WithCapacity(256)
+	var revStarts = List[I32].WithCapacity(256)
+	var votes: List[VoteEntry] = []
+	var rowHits: List[ScanResult] = []
+
+	let rowOpts = DecodeOptions{
+		formats: opts.formats
+		tryHarder: opts.tryHarder
+		tryRotate: opts.tryRotate
+		tryInverted: opts.tryInverted
+		maxResults: opts.maxResults
+		parsePayload: false
+		itfAllowedLengths: opts.itfAllowedLengths
+	}
+	var y: I64 = step / 2
+	for y < m.height {
+		ExtractRowRuns(m, y, var runs, var starts)
+		if runs.Len() >= 16 {
+			rowHits.Clear()
+			TryDecode1DRow(runs.AsSlice(), starts.AsSlice(), y, m.width, false, rowOpts, var rowHits)
+			BuildReversedRuns(runs.AsSlice(), starts.AsSlice(), m.width, var revRuns, var revStarts)
+			TryDecode1DRow(revRuns.AsSlice(), revStarts.AsSlice(), y, m.width, true, rowOpts, var rowHits)
+			var h: I64 = 0
+			for h < rowHits.Len() {
+				RecordVote(var votes, rowHits[h])
+				h += 1
+			}
+		}
+		y += step
+	}
+	// Accept entries confirmed by >= 2 rows when image is tall enough, else allow single-row hit.
+	let minVotes = if m.height >= step * 4 { 2 } else { 1 }
+	var i: I64 = 0
+	for i < votes.Len() && results.Len() < maxOut {
+		let v = votes[i]
+		if v.count >= minVotes {
+			let avgY = v.ySum / v.count
+			let cand = MakeLinearResult(v.format, v.text, avgY, v.x0Min, v.x1Max, false, m.width, opts.parsePayload)
+			if !IsDuplicate1D(results, cand) {
+				results.Push(cand)
+			}
+		}
+		i += 1
+	}
+	// Fallback: if strict multi-row voting yielded nothing, accept single-row strong hits.
+	if results.Len() == 0 && minVotes > 1 {
+		i = 0
+		for i < votes.Len() && results.Len() < maxOut {
+			let v = votes[i]
+			let avgY = v.ySum / v.count
+			let cand = MakeLinearResult(v.format, v.text, avgY, v.x0Min, v.x1Max, false, m.width, opts.parsePayload)
+			if !IsDuplicate1D(results, cand) {
+				results.Push(cand)
+			}
+			i += 1
+		}
+	}
+	results
+}
+
+fun RotPointToOrig(p: Point, rotCount: I64, origW: I64, origH: I64) -> Point {
+	var x = p.x as F64
+	var y = p.y as F64
+	var cw = origW
+	var ch = origH
+	var r: I64 = 0
+	// Track dimensions after rotCount clockwise rotations; invert back step-by-step.
+	if rotCount == 1 {
+		cw = origH
+		ch = origW
+	} else if rotCount == 2 {
+		cw = origW
+		ch = origH
+	} else if rotCount == 3 {
+		cw = origH
+		ch = origW
+	}
+	r = 0
+	for r < rotCount {
+		// Inverse of clockwise 90 deg: (nx, ny) = (y, cw - 1 - x).
+		let nx = y
+		let ny = (cw - 1) as F64 - x
+		x = nx
+		y = ny
+		let tmp = cw
+		cw = ch
+		ch = tmp
+		r += 1
+	}
+	Point{ x: x as F32; y: y as F32 }
+}
+
+fun DecodeMatrixPass(bits: BitMatrix, rotCount: I64, origW: I64, origH: I64, opts: DecodeOptions, maxOut: I64, var results: List[ScanResult]) {
+	if opts.AllowsFormat(.QrCode) && results.Len() < maxOut {
+		let qrHits = DecodeMultiQrFromBits(bits, opts, maxOut - results.Len())
+		var i: I64 = 0
+		for i < qrHits.Len() && results.Len() < maxOut {
+			let hit = qrHits[i]
+			let mappedPts = List[Point].WithCapacity(hit.points.Len())
+			var p: I64 = 0
+			for p < hit.points.Len() {
+				mappedPts.Push(RotPointToOrig(hit.points[p], rotCount, origW, origH))
+				p += 1
+			}
+			let res = ScanResult{
+				format: hit.format
+				text: hit.text
+				rawBytes: hit.rawBytes
+				ecLevel: hit.ecLevel
+				points: mappedPts
+				parsed: hit.parsed
+			}
+			var dup = false
+			var j: I64 = 0
+			for j < results.Len() {
+				if results[j].format == .QrCode && ResultsOverlap(results[j], res) {
+					dup = true
+					break
+				}
+				j += 1
+			}
+			if !dup {
+				results.Push(res)
+			}
+			i += 1
+		}
+	}
+	if opts.AllowsAny1D() && results.Len() < maxOut {
+		let linHits = DecodeMulti1DFromBits(bits, opts, maxOut - results.Len())
+		var i: I64 = 0
+		for i < linHits.Len() && results.Len() < maxOut {
+			let hit = linHits[i]
+			let mappedPts = List[Point].WithCapacity(hit.points.Len())
+			var p: I64 = 0
+			for p < hit.points.Len() {
+				mappedPts.Push(RotPointToOrig(hit.points[p], rotCount, origW, origH))
+				p += 1
+			}
+			let res = ScanResult{
+				format: hit.format
+				text: hit.text
+				rawBytes: hit.rawBytes
+				ecLevel: hit.ecLevel
+				points: mappedPts
+				parsed: hit.parsed
+			}
+			if !IsDuplicate1D(results, res) {
+				results.Push(res)
+			}
+			i += 1
+		}
+	}
+}
+
+/// Decodes multiple barcodes (QR and/or 1D) from a binarized `BitMatrix`.
+pub fun DecodeMultiBits(bits: BitMatrix, opts: DecodeOptions) -> List[ScanResult] ! BarcodeError {
+	let maxOut = match ValidateMaxResults(opts.maxResults) {
+		.Ok(m) => m
+		.Err(e) => return .Err(e)
+	}
+	var results: List[ScanResult] = []
+	DecodeMatrixPass(bits, 0, bits.width, bits.height, opts, maxOut, var results)
+	if opts.tryRotate && (results.Len() == 0 || opts.tryHarder) && results.Len() < maxOut {
+		var cur = bits
+		var r: I64 = 1
+		for r < 4 && results.Len() < maxOut {
+			cur = RotateBitMatrix90(cur)
+			DecodeMatrixPass(cur, r, bits.width, bits.height, opts, maxOut, var results)
+			if results.Len() > 0 && !opts.tryHarder { break }
+			r += 1
+		}
+	}
+	if opts.tryInverted && results.Len() == 0 {
+		let inv = InvertBitMatrix(bits)
+		DecodeMatrixPass(inv, 0, bits.width, bits.height, opts, maxOut, var results)
+		if opts.tryRotate && results.Len() == 0 {
+			var cur = inv
+			var r: I64 = 1
+			for r < 4 && results.Len() == 0 {
+				cur = RotateBitMatrix90(cur)
+				DecodeMatrixPass(cur, r, bits.width, bits.height, opts, maxOut, var results)
+				r += 1
+			}
+		}
+	}
+	.Ok(results)
+}
+
+/// Decodes multiple barcodes from a raw 8-bit grayscale `LumaImage` (zero-copy friendly for YUV Y-planes).
+pub fun DecodeMultiLuma(img: LumaImage, opts: DecodeOptions) -> List[ScanResult] ! BarcodeError {
+	let bits = match HybridBinarizer(img) {
+		.Ok(b) => b
+		.Err(e) => return .Err(e)
+	}
+	DecodeMultiBits(bits, opts)
+}
+
+/// Decodes the first barcode found in a raw 8-bit grayscale `LumaImage`.
+pub fun DecodeLuma(img: LumaImage, opts: DecodeOptions) -> ScanResult ! BarcodeError {
+	let list = match DecodeMultiLuma(img, opts) {
+		.Ok(l) => l
+		.Err(e) => return .Err(e)
+	}
+	if list.Len() == 0 {
+		return .Err(BarcodeError.NotFound("barcode: no barcode detected"))
+	}
+	.Ok(list[0])
+}
+
+/// Decodes multiple barcodes from an RGBA8 image buffer.
+pub fun DecodeMultiRgba(img: RgbaImage, opts: DecodeOptions) -> List[ScanResult] ! BarcodeError {
+	let luma = match RgbaToLuma(img.pixels.AsSlice(), img.width, img.height, img.stride) {
+		.Ok(l) => l
+		.Err(e) => return .Err(e)
+	}
+	let lumaImg = LumaImage{
+		width: img.width
+		height: img.height
+		stride: img.width
+		pixels: luma.AsSlice()
+	}
+	DecodeMultiLuma(lumaImg, opts)
+}
+
+/// Decodes the first barcode found in an RGBA8 image buffer.
+pub fun DecodeRgba(img: RgbaImage, opts: DecodeOptions) -> ScanResult ! BarcodeError {
+	let list = match DecodeMultiRgba(img, opts) {
+		.Ok(l) => l
+		.Err(e) => return .Err(e)
+	}
+	if list.Len() == 0 {
+		return .Err(BarcodeError.NotFound("barcode: no barcode detected"))
+	}
+	.Ok(list[0])
+}

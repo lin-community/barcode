@@ -1,0 +1,152 @@
+@file:When(BuildTarget.IS_TEST)
+
+import std.testing
+
+@Bench
+fun BenchRgbaToLumaAndBinarize720p(b: ^testing.Bench) {
+	let w: I64 = 1280
+	let h: I64 = 720
+	let stride = w * 4
+	let rgba = NewZeroU8(stride * h)
+	var i: I64 = 0
+	for i < rgba.Len() {
+		let v = (i >> 4 & 0xFF) as U8
+		rgba[i] = v
+		rgba[i + 1] = 255u8 - v
+		rgba[i + 2] = v
+		rgba[i + 3] = 255u8
+		i += 4
+	}
+	b.SetBytes(stride * h)
+	b.Iter(() => {
+		match RgbaToLuma(rgba.AsSlice(), w, h, stride) {
+			.Ok(luma) => {
+				let li = LumaImage{
+					width: w
+					height: h
+					stride: w
+					pixels: luma.AsSlice()
+				}
+				match HybridBinarizer(li) {
+					.Ok(bm) => b.Keep(bm.width)
+					.Err(_) => {}
+				}
+			}
+			.Err(_) => {}
+		}
+	})
+}
+
+@Bench
+fun BenchQrV4Decode(b: ^testing.Bench) {
+	let msg = "https://linlang.dev/barcode/bench/v4-qr-code-sample-payload"
+	let mat = match EncodeQr(msg, .M) {
+		.Ok(m) => m
+		.Err(_) => NewBitMatrix(21, 21)
+	}
+	let img = match ToRgba(mat, 4, 4) {
+		.Ok(r) => r
+		.Err(_) => RgbaImage{
+			width: 0
+			height: 0
+			stride: 0
+			pixels: []
+		}
+	}
+	let luma = match RgbaToLuma(img.pixels.AsSlice(), img.width, img.height, img.stride) {
+		.Ok(l) => l
+		.Err(_) => List[U8].New()
+	}
+	let li = LumaImage{
+		width: img.width
+		height: img.height
+		stride: img.width
+		pixels: luma.AsSlice()
+	}
+	let opts = DecodeOptions.Default()
+	b.SetBytes(luma.Len())
+	b.Iter(() => {
+		match DecodeLuma(li, opts) {
+			.Ok(res) => b.Keep(res.text.Len())
+			.Err(_) => {}
+		}
+	})
+}
+
+@Bench
+fun BenchCode128Decode(b: ^testing.Bench) {
+	let code = match EncodeCode128("SHIP-2026-1234567890") {
+		.Ok(c) => c
+		.Err(_) => LinearCode{ format: .Code128; text: ""; modules: [] }
+	}
+	let img = match ToRgba1D(code, 3, 48, 12) {
+		.Ok(r) => r
+		.Err(_) => RgbaImage{
+			width: 0
+			height: 0
+			stride: 0
+			pixels: []
+		}
+	}
+	let luma = match RgbaToLuma(img.pixels.AsSlice(), img.width, img.height, img.stride) {
+		.Ok(l) => l
+		.Err(_) => List[U8].New()
+	}
+	let li = LumaImage{
+		width: img.width
+		height: img.height
+		stride: img.width
+		pixels: luma.AsSlice()
+	}
+	let opts = DecodeOptions.Default()
+	b.SetBytes(luma.Len())
+	b.Iter(() => {
+		match DecodeLuma(li, opts) {
+			.Ok(res) => b.Keep(res.text.Len())
+			.Err(_) => {}
+		}
+	})
+}
+
+@Bench
+fun BenchRsCorrectQrBlock(b: ^testing.Bench) {
+	let data = NewZeroU8(100)
+	var i: I64 = 0
+	for i < 100 {
+		data[i] = (i * 37 + 13 & 0xFF) as U8
+		i += 1
+	}
+	let eccLen: I64 = 28
+	let div = RsComputeDivisor(eccLen)
+	let ecc = RsComputeRemainder(data.AsSlice(), div.AsSlice())
+	let orig = List[U8].WithCapacity(128)
+	i = 0
+	for i < 100 {
+		orig.Push(data[i])
+		i += 1
+	}
+	i = 0
+	for i < eccLen {
+		orig.Push(ecc[i])
+		i += 1
+	}
+	b.SetBytes(128)
+	b.Iter(() => {
+		var blk = List[U8].WithCapacity(128)
+		var k: I64 = 0
+		for k < 128 {
+			blk.Push(orig[k])
+			k += 1
+		}
+		k = 0
+		for k < 10 {
+			// Inject 10 byte errors (within max 14).
+			blk[k * 11] = blk[k * 11] ^ 0xA5u8
+			k += 1
+		}
+		match RsDecode(var blk, eccLen) {
+			.Ok(cnt) => b.Keep(cnt)
+			.Err(_) => {}
+		}
+	})
+}

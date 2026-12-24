@@ -1,0 +1,364 @@
+@file:When(BuildTarget.IS_TEST)
+
+import core.math
+import std.testing
+
+fun MakeWhiteCanvas(w: I64, h: I64) -> RgbaImage {
+	let stride = w * 4
+	let pixels = NewZeroU8(stride * h)
+	var i: I64 = 0
+	for i < pixels.Len() {
+		pixels[i] = 255u8
+		pixels[i + 1] = 255u8
+		pixels[i + 2] = 255u8
+		pixels[i + 3] = 255u8
+		i += 4
+	}
+	RgbaImage{
+		width: w
+		height: h
+		stride: stride
+		pixels: pixels
+	}
+}
+
+fun BlitRgba(var dst: RgbaImage, src: RgbaImage, ox: I64, oy: I64) {
+	var y: I64 = 0
+	for y < src.height {
+		let dy = oy + y
+		if dy >= 0 && dy < dst.height {
+			var x: I64 = 0
+			for x < src.width {
+				let dx = ox + x
+				if dx >= 0 && dx < dst.width {
+					let sp = y * src.stride + x * 4
+					let dp = dy * dst.stride + dx * 4
+					dst.pixels[dp] = src.pixels[sp]
+					dst.pixels[dp + 1] = src.pixels[sp + 1]
+					dst.pixels[dp + 2] = src.pixels[sp + 2]
+					dst.pixels[dp + 3] = src.pixels[sp + 3]
+				}
+				x += 1
+			}
+		}
+		y += 1
+	}
+}
+
+fun SampleRgbaGray(img: RgbaImage, x: I64, y: I64) -> U8 {
+	if x < 0 || y < 0 || x >= img.width || y >= img.height { return 255u8 }
+	img.pixels[y * img.stride + x * 4]
+}
+
+fun WarpRgbaHomography(src: RgbaImage, dstW: I64, dstH: I64, h: Homography) -> RgbaImage {
+	let out = MakeWhiteCanvas(dstW, dstH)
+	var y: I64 = 0
+	for y < dstH {
+		var x: I64 = 0
+		for x < dstW {
+			let pt = h.Transform(x as F64, y as F64)
+			let sx = (pt.x + 0.5 as F32) as I64
+			let sy = (pt.y + 0.5 as F32) as I64
+			let v = SampleRgbaGray(src, sx, sy)
+			let dp = y * out.stride + x * 4
+			out.pixels[dp] = v
+			out.pixels[dp + 1] = v
+			out.pixels[dp + 2] = v
+			x += 1
+		}
+		y += 1
+	}
+	out
+}
+
+fun RotateRgba90(src: RgbaImage) -> RgbaImage {
+	let dst = MakeWhiteCanvas(src.height, src.width)
+	var y: I64 = 0
+	for y < src.height {
+		let nx = src.height - 1 - y
+		var x: I64 = 0
+		for x < src.width {
+			let sp = y * src.stride + x * 4
+			let dp = x * dst.stride + nx * 4
+			dst.pixels[dp] = src.pixels[sp]
+			dst.pixels[dp + 1] = src.pixels[sp + 1]
+			dst.pixels[dp + 2] = src.pixels[sp + 2]
+			dst.pixels[dp + 3] = 255u8
+			x += 1
+		}
+		y += 1
+	}
+	dst
+}
+
+fun RepeatAscii(ch: String, n: I64) -> String {
+	let sb = StringBuilder.WithCapacity(n)
+	var i: I64 = 0
+	for i < n {
+		sb.Append(ch)
+		i += 1
+	}
+	sb.Build()
+}
+
+// Test #1: QR V1-V40 x L/M/Q/H round-trip including Numeric, Alphanumeric, UTF-8 Byte, ECI, FNC1.
+@Test
+fun TestQrVersionsAndModesRoundTrip(t: ^testing.Test) {
+	let opts = DecodeOptions.Default()
+	let levels: List[QrEcLevel] = [.L, .M, .Q, .H]
+	let samples: List[String] = ["01234567890123456789", "HELLO WORLD 12345-A/B:C", "https://linlang.dev/barcode?q=你好世界"]
+	// Numeric (V1)
+	// Alphanumeric (V2)
+	// UTF-8 Byte (V4+)
+	var sIdx: I64 = 0
+	for sIdx < samples.Len() {
+		let msg = samples[sIdx]
+		var lIdx: I64 = 0
+		for lIdx < levels.Len() {
+			let lvl = levels[lIdx]
+			let mat = t.AssertOk(EncodeQr(msg, lvl))
+			let img = t.AssertOk(ToRgba(mat, 4, 4))
+			let res = t.AssertOk(DecodeRgba(img, opts))
+			t.Equal(res.format, .QrCode)
+			t.Equal(res.text, msg)
+			t.Equal(res.ecLevel, lvl.ToString())
+			lIdx += 1
+		}
+		sIdx += 1
+	}
+	// Specific versions: V4, V10, V20, V40 (L).
+	let sizes: List[I64] = [4, 10, 20, 40]
+	var i: I64 = 0
+	for i < sizes.Len() {
+		let v = sizes[i]
+		let payloadLen = if v == 4 {
+			60
+		} else if v == 10 {
+			220
+		} else if v == 20 {
+			650
+		} else {
+			2500
+		}
+		let msg = RepeatAscii("A", payloadLen)
+		let qrOpts = QrEncodeOptions{
+			ecLevel: .L
+			eci: .None
+			fnc1: false
+			minVersion: v
+		}
+		let mat = t.AssertOk(EncodeQrBytesWithOptions(msg.Bytes(), qrOpts))
+		t.Equal(mat.width, v * 4 + 17)
+		let scale: I64 = if v >= 40 { 2 } else { 3 }
+		let img = t.AssertOk(ToRgba(mat, scale, 4))
+		let res = t.AssertOk(DecodeRgba(img, opts))
+		t.Equal(res.text, msg)
+		i += 1
+	}
+	// ECI + FNC1 round-trip.
+	let eciOpts = QrEncodeOptions{
+		ecLevel: .M
+		eci: .Some(26)
+		fnc1: true
+		minVersion: 1
+	}
+	let eciMat = t.AssertOk(EncodeQrBytesWithOptions("GS1-ECI-TEST".Bytes(), eciOpts))
+	let eciImg = t.AssertOk(ToRgba(eciMat, 4, 4))
+	let eciRes = t.AssertOk(DecodeRgba(eciImg, opts))
+	t.Equal(eciRes.text, "GS1-ECI-TEST")
+}
+
+// Test #2: QR 90/180/270 rotation and ±15 degree tilt.
+@Test
+fun TestQrRotationAndTilt(t: ^testing.Test) {
+	let msg = "ROTATE-AND-TILT-QR-2026"
+	let mat = t.AssertOk(EncodeQr(msg, .M))
+	let base = t.AssertOk(ToRgba(mat, 5, 6))
+	let opts = DecodeOptions.Default()
+
+	// 90, 180, 270 degrees.
+	var cur = base
+	var r: I64 = 1
+	for r <= 3 {
+		cur = RotateRgba90(cur)
+		let res = t.AssertOk(DecodeRgba(cur, opts))
+		t.Equal(res.text, msg)
+		t.Equal(res.points.Len(), 4)
+		r += 1
+	}
+
+	// ±15 degree rotation via Homography inverse warp.
+	let angles: List[F64] = [0.2617993878, -0.2617993878] // +15 deg, -15 deg
+	let pad = 60
+	let dw = base.width + pad * 2
+	let dh = base.height + pad * 2
+	var canvas = MakeWhiteCanvas(dw, dh)
+	BlitRgba(var canvas, base, pad, pad)
+	let cx = dw as F64 * 0.5
+	let cy = dh as F64 * 0.5
+	var ai: I64 = 0
+	for ai < angles.Len() {
+		let a = angles[ai]
+		let ca = math.Cos(a)
+		let sa = math.Sin(a)
+		// Inverse map destination pixel back to source.
+		let h = Homography{
+			a11: ca
+			a21: sa
+			a31: cx - ca * cx - sa * cy
+			a12: -sa
+			a22: ca
+			a32: cy + sa * cx - ca * cy
+			a13: 0.0
+			a23: 0.0
+			a33: 1.0
+		}
+		let tilted = WarpRgbaHomography(canvas, dw, dh, h)
+		let res = t.AssertOk(DecodeRgba(tilted, opts))
+		t.Equal(res.text, msg)
+		t.Equal(res.points.Len(), 4)
+		ai += 1
+	}
+}
+
+// Test #3: Perspective trapezoid distortion + uneven gradient shadow lighting.
+@Test
+fun TestQrPerspectiveAndUnevenLighting(t: ^testing.Test) {
+	let msg = "PERSPECTIVE-SHADOW-TEST-V4"
+	let mat = t.AssertOk(EncodeQr(msg, .Q))
+	let base = t.AssertOk(ToRgba(mat, 6, 6))
+	let w = base.width as F64
+	let h = base.height as F64
+	let dw = base.width + 100
+	let dh = base.height + 100
+	let persp = Homography.QuadToQuad(48.0, 30.0, dw as F64 - 48.0, 44.0, dw as F64 - 22.0, dh as F64 - 28.0, 26.0, dh as F64 - 38.0, 0.0, 0.0, w, 0.0, w, h, 0.0, h)
+	let warped = WarpRgbaHomography(base, dw, dh, persp)
+	// Apply strong diagonal uneven illumination gradient (dark shadow on right/bottom).
+	var y: I64 = 0
+	for y < dh {
+		var x: I64 = 0
+		for x < dw {
+			let p = y * warped.stride + x * 4
+			let g = x as F64 / dw as F64 * 0.55 + y as F64 / dh as F64 * 0.25
+			let gain = 1.0 - g
+			let isDark = warped.pixels[p] < 128u8
+			let v = if isDark { (25.0 * gain + 5.0) as U8 } else { (245.0 * gain + 10.0) as U8 }
+			warped.pixels[p] = v
+			warped.pixels[p + 1] = v
+			warped.pixels[p + 2] = v
+			x += 1
+		}
+		y += 1
+	}
+	let opts = DecodeOptions{
+		formats: [.QrCode]
+		tryHarder: true
+		tryRotate: true
+		tryInverted: false
+		maxResults: 4
+		parsePayload: true
+		itfAllowedLengths: []
+	}
+	let res = t.AssertOk(DecodeRgba(warped, opts))
+	t.Equal(res.text, msg)
+}
+
+// Test #4: Center 20% occlusion (Logo simulation) on H level + deterministic noise.
+@Test
+fun TestQrCenterOcclusionAndNoise(t: ^testing.Test) {
+	let msg = "REED-SOLOMON-RECOVERY-H-LEVEL-TEST-2026"
+	let mat = t.AssertOk(EncodeQr(msg, .H))
+	let img = t.AssertOk(ToRgba(mat, 6, 4))
+	// Cover a centered square (~20% of QR data area -> ~44% edge of matrix).
+	let side = img.width
+	let logoSide = (side as F64 * 0.24) as I64
+	let x0 = (side - logoSide) / 2
+	let y0 = (side - logoSide) / 2
+	var y = y0
+	for y < y0 + logoSide {
+		var x = x0
+		for x < x0 + logoSide {
+			let p = y * img.stride + x * 4
+			img.pixels[p] = 255u8
+			img.pixels[p + 1] = 255u8
+			img.pixels[p + 2] = 255u8
+			x += 1
+		}
+		y += 1
+	}
+	// Add deterministic +/-18 intensity noise.
+	var seed: U64 = 0x123456789ABCDEFu64
+	var i: I64 = 0
+	for i < img.pixels.Len() {
+		seed = seed * 6364136223846793005u64 + 1442695040888963407u64
+		let n = ((seed >> 32u64) % 37u64) as I64 - 18
+		var v = img.pixels[i] as I64 + n
+		if v < 0 {
+			v = 0
+		}
+		if v > 255 {
+			v = 255
+		}
+		img.pixels[i] = v as U8
+		img.pixels[i + 1] = v as U8
+		img.pixels[i + 2] = v as U8
+		i += 4
+	}
+	let res = t.AssertOk(DecodeRgba(img, DecodeOptions.Default()))
+	t.Equal(res.text, msg)
+	t.Equal(res.ecLevel, "H")
+}
+
+// Test #5: Inverted light-on-dark QR with tryInverted: true.
+@Test
+fun TestQrInvertedMode(t: ^testing.Test) {
+	let msg = "INVERTED-DARK-MODE-QR"
+	let mat = t.AssertOk(EncodeQr(msg, .M))
+	let img = t.AssertOk(ToRgba(mat, 5, 4))
+	var i: I64 = 0
+	for i < img.pixels.Len() {
+		img.pixels[i] = 255u8 - img.pixels[i]
+		img.pixels[i + 1] = 255u8 - img.pixels[i + 1]
+		img.pixels[i + 2] = 255u8 - img.pixels[i + 2]
+		i += 4
+	}
+	var opts = DecodeOptions.Default()
+	opts.tryInverted = true
+	let res = t.AssertOk(DecodeRgba(img, opts))
+	t.Equal(res.text, msg)
+}
+
+// Test #6: Multi-barcode composite image (2 QR + 1 Code128).
+@Test
+fun TestDecodeMultiMixedScene(t: ^testing.Test) {
+	let qr1 = t.AssertOk(ToRgba(t.AssertOk(EncodeQr("ALPHA-QR-ONE", .M)), 5, 5))
+	let qr2 = t.AssertOk(ToRgba(t.AssertOk(EncodeQr("BETA-QR-TWO", .M)), 5, 5))
+	let c128 = t.AssertOk(ToRgba1D(t.AssertOk(EncodeCode128("BOX-12345678")), 3, 60, 14))
+	var canvas = MakeWhiteCanvas(720, 420)
+	BlitRgba(var canvas, qr1, 20, 20)
+	BlitRgba(var canvas, qr2, 340, 20)
+	BlitRgba(var canvas, c128, 80, 260)
+
+	let opts = DecodeOptions.Default()
+	let results = t.AssertOk(DecodeMultiRgba(canvas, opts))
+	t.Equal(results.Len(), 3)
+	var gotQr1 = false
+	var gotQr2 = false
+	var gotC128 = false
+	var i: I64 = 0
+	for i < results.Len() {
+		if results[i].text == "ALPHA-QR-ONE" {
+			gotQr1 = true
+		}
+		if results[i].text == "BETA-QR-TWO" {
+			gotQr2 = true
+		}
+		if results[i].text == "BOX-12345678" && results[i].format == .Code128 {
+			gotC128 = true
+		}
+		i += 1
+	}
+	t.Assert(gotQr1, "missing ALPHA-QR-ONE")
+	t.Assert(gotQr2, "missing BETA-QR-TWO")
+	t.Assert(gotC128, "missing BOX-12345678")
+}

@@ -1,0 +1,465 @@
+//! Business payload protocol encoders, parsers, and strict validators:
+//! WiFi, vCard/MeCard, OtpAuth (Base32 check), EMVCo TLV (CRC16-CCITT), GS1 AI, and URI/Email/Tel/SMS/Geo/VEvent.
+
+import std.strings
+
+const HEX_UPPER: Slice[U8] = b"0123456789ABCDEF"
+
+@NoGC
+fun HasControlChars(s: String) -> Bool {
+	let b = s.Bytes()
+	var i: I64 = 0
+	for i < b.Len() {
+		let c = b[i]
+		if c < 0x20u8 || c == 0x7Fu8 { return true }
+		i += 1
+	}
+	false
+}
+
+/// Escapes `\`, `;`, `,`, `:`, and `"` for WiFi / MeCard fields.
+pub fun EscapeWifiField(value: String) -> String {
+	let b = value.Bytes()
+	let out = List[U8].WithCapacity(b.Len() + 8)
+	var i: I64 = 0
+	for i < b.Len() {
+		let c = b[i]
+		if c == b'\\' || c == b';' || c == b',' || c == b':' || c == b'"' {
+			out.Push(b'\\')
+		}
+		out.Push(c)
+		i += 1
+	}
+	String.FromBytes(out.AsSlice())
+}
+
+/// Encodes a safe `WIFI:T:<auth>;S:<ssid>;P:<pass>;H:<hidden>;;` string, rejecting control characters.
+pub fun EncodeWifi(auth: String, ssid: String, password: String, hidden: Bool) -> String ! BarcodeError {
+	if HasControlChars(auth) || HasControlChars(ssid) || HasControlChars(password) {
+		return .Err(BarcodeError.InvalidInput("wifi: control characters are not allowed"))
+	}
+	let normAuth = auth.Trim().ToAsciiUpper()
+	if normAuth != "WPA" && normAuth != "WPA2" && normAuth != "WPA3" && normAuth != "WEP" && normAuth != "NOPASS" && normAuth != "" {
+		return .Err(BarcodeError.InvalidInput("wifi: unsupported authentication type"))
+	}
+	let sb = StringBuilder.New()
+	sb.Append("WIFI:T:")
+	sb.Append(if normAuth == "" { "nopass" } else { normAuth })
+	sb.Append(";S:")
+	sb.Append(EscapeWifiField(ssid))
+	sb.Append(";P:")
+	sb.Append(EscapeWifiField(password))
+	if hidden {
+		sb.Append(";H:true")
+	}
+	sb.Append(";;")
+	.Ok(sb.Build())
+}
+
+/// Parses a `WIFI:...;;` payload with full backslash unescaping.
+pub fun ParseWifi(text: String) -> WifiPayload ! BarcodeError {
+	if !text.StartsWith("WIFI:") {
+		return .Err(BarcodeError.Format("wifi: missing WIFI: prefix"))
+	}
+	if HasControlChars(text) {
+		return .Err(BarcodeError.InvalidInput("wifi: control characters are not allowed"))
+	}
+	let b = text.Bytes()
+	var auth = ""
+	var ssid = ""
+	var password = ""
+	var hidden = false
+	var i: I64 = 5
+	let n = b.Len()
+	for i < n {
+		if b[i] == b';' {
+			i += 1
+			continue
+		}
+		if i + 1 >= n || b[i + 1] != b':' {
+			return .Err(BarcodeError.Format("wifi: malformed key:value field"))
+		}
+		let key = b[i]
+		i += 2
+		let val = List[U8].WithCapacity(32)
+		var ended = false
+		for i < n {
+			let c = b[i]
+			if c == b'\\' {
+				if i + 1 >= n {
+					return .Err(BarcodeError.Format("wifi: dangling backslash escape"))
+				}
+				val.Push(b[i + 1])
+				i += 2
+			} else if c == b';' {
+				ended = true
+				i += 1
+				break
+			} else {
+				val.Push(c)
+				i += 1
+			}
+		}
+		if !ended && val.Len() == 0 { break }
+		let vStr = String.FromBytes(val.AsSlice())
+		match key {
+			b'T' => auth = vStr
+			b'S' => ssid = vStr
+			b'P' => password = vStr
+			b'H' => hidden = vStr.ToAsciiLower() == "true"
+			_ => {}
+		}
+	}
+	.Ok(WifiPayload{
+		auth: auth
+		ssid: ssid
+		password: password
+		hidden: hidden
+	})
+}
+
+/// Computes CRC16-CCITT (poly `0x1021`, init `0xFFFF`) used by EMVCo payment QR codes.
+@NoGC
+pub fun Crc16Ccitt(data: Slice[U8]) -> U16 {
+	var crc: U32 = 0xFFFFu32
+	var i: I64 = 0
+	for i < data.Len() {
+		crc = crc ^ data[i] as U32 << 8u32
+		var b: I64 = 0
+		for b < 8 {
+			if crc & 0x8000u32 != 0u32 {
+				crc = (crc << 1u32 ^ 0x1021u32) & 0xFFFFu32
+			} else {
+				crc = crc << 1u32 & 0xFFFFu32
+			}
+			b += 1
+		}
+		i += 1
+	}
+	crc as U16
+}
+
+/// Formats a 16-bit CRC as 4 uppercase hex characters.
+pub fun FormatCrc16Hex(crc: U16) -> String {
+	let v = crc as I64
+	String.FromBytes([HEX_UPPER[v >> 12 & 0xF], HEX_UPPER[v >> 8 & 0xF], HEX_UPPER[v >> 4 & 0xF], HEX_UPPER[v & 0xF]])
+}
+
+/// Encodes an EMVCo TLV string and appends tag `63` with computed CRC16-CCITT.
+pub fun EncodeEmvCo(fields: List[EmvTlv]) -> String ! BarcodeError {
+	let sb = StringBuilder.New()
+	var i: I64 = 0
+	for i < fields.Len() {
+		let f = fields[i]
+		if f.tag == "63" {
+			i += 1
+			continue
+		}
+		if f.tag.Len() != 2 {
+			return .Err(BarcodeError.InvalidInput("emvco: tag must be 2 digits"))
+		}
+		let vLen = f.value.Len()
+		if vLen > 99 {
+			return .Err(BarcodeError.InvalidInput("emvco: TLV value length exceeds 99"))
+		}
+		sb.Append(f.tag)
+		if vLen < 10 {
+			sb.Append("0")
+		}
+		sb.AppendI64(vLen)
+		sb.Append(f.value)
+		i += 1
+	}
+	sb.Append("6304")
+	let body = sb.Build()
+	let crc = Crc16Ccitt(body.Bytes())
+	.Ok(body + FormatCrc16Hex(crc))
+}
+
+/// Parses an EMVCo Merchant-Presented QR TLV payload and strictly verifies CRC16-CCITT (tag `63`).
+pub fun ParseEmvCo(text: String) -> EmvCoPayload ! BarcodeError {
+	let b = text.Bytes()
+	let n = b.Len()
+	if n < 12 || !text.StartsWith("0002") {
+		return .Err(BarcodeError.Format("emvco: missing payload format indicator 0002"))
+	}
+	let fields: List[EmvTlv] = []
+	var merchantName = ""
+	var merchantCity = ""
+	var currency = ""
+	var amount = ""
+	var countryCode = ""
+	var crc = ""
+	var crcBodyEnd: I64 = -1
+	var pos: I64 = 0
+	for pos < n {
+		if pos + 4 > n {
+			return .Err(BarcodeError.Format("emvco: truncated TLV header"))
+		}
+		let tag = String.FromBytes(b[pos..pos + 2])
+		let lenStr = String.FromBytes(b[pos + 2..pos + 4])
+		let valLen = match I64.Parse(lenStr) {
+			.Some(v) => v
+			.None => return .Err(BarcodeError.Format("emvco: invalid TLV length"))
+		}
+		if valLen < 0 || pos + 4 + valLen > n {
+			return .Err(BarcodeError.Format("emvco: TLV value exceeds payload length"))
+		}
+		let val = String.FromBytes(b[pos + 4..pos + 4 + valLen])
+		if tag == "63" {
+			if valLen != 4 {
+				return .Err(BarcodeError.Format("emvco: CRC tag 63 must have length 4"))
+			}
+			crc = val.ToAsciiUpper()
+			crcBodyEnd = pos + 4
+		} else if tag == "59" {
+			merchantName = val
+		} else if tag == "60" {
+			merchantCity = val
+		} else if tag == "53" {
+			currency = val
+		} else if tag == "54" {
+			amount = val
+		} else if tag == "58" {
+			countryCode = val
+		}
+		fields.Push(EmvTlv{ tag: tag; value: val })
+		pos += 4 + valLen
+	}
+	if crcBodyEnd < 0 || crc.Len() != 4 {
+		return .Err(BarcodeError.Format("emvco: missing CRC tag 63"))
+	}
+	let expectedCrc = FormatCrc16Hex(Crc16Ccitt(b[0..crcBodyEnd]))
+	if expectedCrc != crc {
+		return .Err(BarcodeError.Checksum("emvco: CRC16-CCITT mismatch"))
+	}
+	.Ok(EmvCoPayload{
+		merchantName: merchantName
+		merchantCity: merchantCity
+		currency: currency
+		amount: amount
+		countryCode: countryCode
+		crc: crc
+		fields: fields
+	})
+}
+
+/// Validates RFC 4648 Base32 secret (ignoring optional `=` padding).
+pub fun IsValidBase32(s: String) -> Bool {
+	let b = s.Bytes()
+	if b.Len() == 0 { return false }
+	var dataChars: I64 = 0
+	var seenPad = false
+	var i: I64 = 0
+	for i < b.Len() {
+		let c = b[i]
+		if c == b'=' {
+			seenPad = true
+		} else {
+			if seenPad { return false }
+			let ok = c >= b'A' && c <= b'Z' || c >= b'a' && c <= b'z' || c >= b'2' && c <= b'7'
+			if !ok { return false }
+			dataChars += 1
+		}
+		i += 1
+	}
+	dataChars > 0
+}
+
+/// Parses an `otpauth://totp|hotp/<label>?secret=...&issuer=...` URI, validating Base32 secret.
+pub fun ParseOtpAuth(text: String) -> OtpAuthPayload ! BarcodeError {
+	if HasControlChars(text) {
+		return .Err(BarcodeError.InvalidInput("otpauth: control characters are not allowed"))
+	}
+	let lower = text.ToAsciiLower()
+	var kind = ""
+	var rest = ""
+	if lower.StartsWith("otpauth://totp/") {
+		kind = "totp"
+		rest = text.Slice(15, text.Len())
+	} else if lower.StartsWith("otpauth://hotp/") {
+		kind = "hotp"
+		rest = text.Slice(15, text.Len())
+	} else {
+		return .Err(BarcodeError.Format("otpauth: expected otpauth://totp/ or otpauth://hotp/"))
+	}
+	var label = rest
+	var query = ""
+	match rest.IndexOf("?") {
+		.Some(qIdx) => {
+			label = rest.Slice(0, qIdx)
+			query = rest.Slice(qIdx + 1, rest.Len())
+		}
+		.None => return .Err(BarcodeError.Format("otpauth: missing query parameters"))
+	}
+	var secret = ""
+	var issuer = ""
+	var algorithm = "SHA1"
+	var digits: I64 = 6
+	var period: I64 = 30
+	var counter: I64 = 0
+	let parts = query.Split("&")
+	var i: I64 = 0
+	for i < parts.Len() {
+		let kv = parts[i]
+		match kv.IndexOf("=") {
+			.Some(eq) => {
+				let k = kv.Slice(0, eq).ToAsciiLower()
+				let v = kv.Slice(eq + 1, kv.Len())
+				if k == "secret" {
+					secret = v.ToAsciiUpper()
+				} else if k == "issuer" {
+					issuer = v
+				} else if k == "algorithm" {
+					algorithm = v.ToAsciiUpper()
+				} else if k == "digits" {
+					match I64.Parse(v.Trim()) {
+						.Some(d) => {
+							if d != 6 && d != 8 {
+								return .Err(BarcodeError.InvalidInput("otpauth: digits must be 6 or 8"))
+							}
+							digits = d
+						}
+						.None => return .Err(BarcodeError.InvalidInput("otpauth: invalid digits value"))
+					}
+				} else if k == "period" {
+					match I64.Parse(v.Trim()) {
+						.Some(p) => {
+							if p <= 0 {
+								return .Err(BarcodeError.InvalidInput("otpauth: period must be positive"))
+							}
+							period = p
+						}
+						.None => return .Err(BarcodeError.InvalidInput("otpauth: invalid period value"))
+					}
+				} else if k == "counter" {
+					match I64.Parse(v.Trim()) {
+						.Some(c) => counter = c
+						.None => return .Err(BarcodeError.InvalidInput("otpauth: invalid counter value"))
+					}
+				}
+			}
+			.None => {}
+		}
+		i += 1
+	}
+	if !IsValidBase32(secret) {
+		return .Err(BarcodeError.InvalidInput("otpauth: missing or invalid Base32 secret"))
+	}
+	.Ok(OtpAuthPayload{
+		kind: kind
+		label: label
+		secret: secret
+		issuer: issuer
+		algorithm: algorithm
+		digits: digits
+		period: period
+		counter: counter
+	})
+}
+
+/// Encodes an `otpauth://` provisioning URI after validating the Base32 secret.
+pub fun EncodeOtpAuth(p: OtpAuthPayload) -> String ! BarcodeError {
+	if HasControlChars(p.label) || HasControlChars(p.issuer) || !IsValidBase32(p.secret) {
+		return .Err(BarcodeError.InvalidInput("otpauth: invalid label, issuer, or Base32 secret"))
+	}
+	let kind = p.kind.ToAsciiLower()
+	if kind != "totp" && kind != "hotp" {
+		return .Err(BarcodeError.InvalidInput("otpauth: kind must be totp or hotp"))
+	}
+	let sb = StringBuilder.New()
+	sb.Append("otpauth://")
+	sb.Append(kind)
+	sb.Append("/")
+	sb.Append(p.label)
+	sb.Append("?secret=")
+	sb.Append(p.secret.ToAsciiUpper())
+	if p.issuer != "" {
+		sb.Append("&issuer=")
+		sb.Append(p.issuer)
+	}
+	if p.algorithm != "" && p.algorithm != "SHA1" {
+		sb.Append("&algorithm=")
+		sb.Append(p.algorithm.ToAsciiUpper())
+	}
+	if p.digits != 6 && p.digits > 0 {
+		sb.Append("&digits=")
+		sb.AppendI64(p.digits)
+	}
+	if kind == "totp" && p.period != 30 && p.period > 0 {
+		sb.Append("&period=")
+		sb.AppendI64(p.period)
+	} else if kind == "hotp" {
+		sb.Append("&counter=")
+		sb.AppendI64(p.counter)
+	}
+	.Ok(sb.Build())
+}
+
+/// Dispatches decoded text to the matching business payload parser (returns `.None` for plain text).
+pub fun ParsePayload(text: String) -> ?ParsedPayload {
+	if text.StartsWith("WIFI:") {
+		return match ParseWifi(text) {
+			.Ok(w) => .Some(.WiFi(w))
+			.Err(_) => .None
+		}
+	}
+	if text.StartsWith("BEGIN:VCARD") {
+		return match ParseVCard(text) {
+			.Ok(v) => .Some(.VCard(v))
+			.Err(_) => .None
+		}
+	}
+	if text.StartsWith("MECARD:") {
+		return match ParseMeCard(text) {
+			.Ok(v) => .Some(.MeCard(v))
+			.Err(_) => .None
+		}
+	}
+	let lower = text.ToAsciiLower()
+	if lower.StartsWith("otpauth://") {
+		return match ParseOtpAuth(text) {
+			.Ok(o) => .Some(.OtpAuth(o))
+			.Err(_) => .None
+		}
+	}
+	if text.StartsWith("0002") && text.Len() >= 12 {
+		return match ParseEmvCo(text) {
+			.Ok(e) => .Some(.EmvCo(e))
+			.Err(_) => .None
+		}
+	}
+	if text.StartsWith("(01)") || text.StartsWith("(00)") || text.StartsWith("(10)") {
+		return match ParseGs1Ai(text) {
+			.Ok(g) => .Some(.Gs1Ai(g))
+			.Err(_) => .None
+		}
+	}
+	if lower.StartsWith("mailto:") {
+		let rest = text.Slice(7, text.Len())
+		return .Some(.Email(SimplePayload{ value: rest; extra: "" }))
+	}
+	if lower.StartsWith("tel:") { return .Some(.Tel(text.Slice(4, text.Len()))) }
+	if lower.StartsWith("smsto:") || lower.StartsWith("sms:") {
+		let start = if lower.StartsWith("smsto:") { 6 } else { 4 }
+		let rest = text.Slice(start, text.Len())
+		match rest.IndexOf(":") {
+			.Some(c) => return .Some(.Sms(SimplePayload{ value: rest.Slice(0, c); extra: rest.Slice(c + 1, rest.Len()) }))
+			.None => return .Some(.Sms(SimplePayload{ value: rest; extra: "" }))
+		}
+	}
+	if lower.StartsWith("geo:") {
+		let rest = text.Slice(4, text.Len())
+		match rest.IndexOf(",") {
+			.Some(c) => return .Some(.Geo(SimplePayload{ value: rest.Slice(0, c); extra: rest.Slice(c + 1, rest.Len()) }))
+			.None => return .Some(.Geo(SimplePayload{ value: rest; extra: "" }))
+		}
+	}
+	if text.StartsWith("BEGIN:VEVENT") {
+		return .Some(.VEvent(SimplePayload{ value: text; extra: "" }))
+	}
+	if lower.StartsWith("http://") || lower.StartsWith("https://") {
+		return .Some(.Uri(text))
+	}
+	.None
+}

@@ -1,0 +1,10 @@
+[package]
+name = "barcode"
+version = "0.1.0"
+lin = ">=0.21.0"
+entry = "src"
+description = "Pure-Lin ZXing-grade QR Code (V1-40) and 1D barcode (EAN/UPC/Code128/GS1-128/Code39/Code93/ITF/Codabar) encoder, distorted-image decoder, SIMD hybrid binarizer, payload parsers, and safe SVG/ASCII/RGBA renderers."
+description_zh = "纯 Lin ZXing 级全能二维码（V1-40）与 1D 条码（EAN/UPC/Code128/GS1-128/Code39/Code93/ITF/Codabar）编解码引擎，含 SIMD 自适应二值化、透视畸变定位纠错、业务载荷协议与安全渲染器。"
+license = "Apache-2.0"
+
+[dependencies]

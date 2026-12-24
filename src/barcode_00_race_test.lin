@@ -1,0 +1,97 @@
+@file:When(BuildTarget.IS_TEST)
+
+import std.testing
+
+// Test #16: 4 x 100 concurrent mixed QR + Code128 + HybridBinarizer under --race (placed first per Rule C19).
+@Test
+fun TestConcurrentRaceMixedCodec(t: ^testing.Test) {
+	let qrMat = t.AssertOk(EncodeQr("https://linlang.dev/barcode/race", .M))
+	let qrImg = t.AssertOk(ToRgba(qrMat, 4, 4))
+	let c128 = t.AssertOk(EncodeCode128("PKG-2026-998877"))
+	let c128Img = t.AssertOk(ToRgba1D(c128, 3, 48, 12))
+	let opts = DecodeOptions.Default()
+
+	let h0 = spawn {
+		var ok: I64 = 0
+		var i: I64 = 0
+		for i < 100 {
+			match DecodeRgba(qrImg, opts) {
+				.Ok(res) => {
+					if res.text == "https://linlang.dev/barcode/race" {
+						ok += 1
+					}
+				}
+				.Err(_) => {}
+			}
+			i += 1
+		}
+		ok
+	}
+	let h1 = spawn {
+		var ok: I64 = 0
+		var i: I64 = 0
+		for i < 100 {
+			match DecodeRgba(c128Img, opts) {
+				.Ok(res) => {
+					if res.text == "PKG-2026-998877" {
+						ok += 1
+					}
+				}
+				.Err(_) => {}
+			}
+			i += 1
+		}
+		ok
+	}
+	let h2 = spawn {
+		var ok: I64 = 0
+		var i: I64 = 0
+		for i < 100 {
+			match EncodeQr("RACE-QR-" + i.ToString(), .Q) {
+				.Ok(m) => {
+					if m.width >= 21 {
+						ok += 1
+					}
+				}
+				.Err(_) => {}
+			}
+			i += 1
+		}
+		ok
+	}
+	let h3 = spawn {
+		var ok: I64 = 0
+		var i: I64 = 0
+		for i < 100 {
+			match RgbaToLuma(qrImg.pixels.AsSlice(), qrImg.width, qrImg.height, qrImg.stride) {
+				.Ok(luma) => {
+					let li = LumaImage{
+						width: qrImg.width
+						height: qrImg.height
+						stride: qrImg.width
+						pixels: luma.AsSlice()
+					}
+					match HybridBinarizer(li) {
+						.Ok(bm) => {
+							if bm.width == qrImg.width {
+								ok += 1
+							}
+						}
+						.Err(_) => {}
+					}
+				}
+				.Err(_) => {}
+			}
+			i += 1
+		}
+		ok
+	}
+	let r0 = h0.Join()
+	let r1 = h1.Join()
+	let r2 = h2.Join()
+	let r3 = h3.Join()
+	t.Equal(r0, 100, "h0 qr decode")
+	t.Equal(r1, 100, "h1 c128 decode")
+	t.Equal(r2, 100, "h2 qr encode")
+	t.Equal(r3, 100, "h3 luma+binarize")
+}

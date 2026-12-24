@@ -1,0 +1,289 @@
+//! Code 128 and GS1-128 encoder (optimal Set A/B/C switching + FNC1) and bidirectional decoder.
+
+const C128_CODE_START_A: I64 = 103
+const C128_CODE_START_B: I64 = 104
+const C128_CODE_START_C: I64 = 105
+const C128_CODE_STOP: I64 = 106
+const C128_CODE_FNC1: I64 = 102
+const C128_CODE_CODE_C: I64 = 99
+const C128_CODE_CODE_B: I64 = 100
+const C128_CODE_CODE_A: I64 = 101
+const C128_CODE_SHIFT: I64 = 98
+
+// 106 symbols x 6 widths (sum = 11 each); STOP (106) is [2,3,3,1,1,1,2] (sum = 13).
+const C128_PATTERNS: Slice[U8] = [2u8, 1u8, 2u8, 2u8, 2u8, 2u8, 2u8, 2u8, 2u8, 1u8, 2u8, 2u8, 2u8, 2u8, 2u8, 2u8, 2u8, 1u8, 1u8, 2u8, 1u8, 2u8, 2u8, 3u8, 1u8, 2u8, 1u8, 3u8, 2u8, 2u8, 1u8, 3u8, 1u8, 2u8, 2u8, 2u8, 1u8, 2u8, 2u8, 2u8, 1u8, 3u8, 1u8, 2u8, 2u8, 3u8, 1u8, 2u8, 1u8, 3u8, 2u8, 2u8, 1u8, 2u8, 2u8, 2u8, 1u8, 2u8, 1u8, 3u8, 2u8, 2u8, 1u8, 3u8, 1u8, 2u8, 2u8, 3u8, 1u8, 2u8, 1u8, 2u8, 1u8, 1u8, 2u8, 2u8, 3u8, 2u8, 1u8, 2u8, 2u8, 1u8, 3u8, 2u8, 1u8, 2u8, 2u8, 2u8, 3u8, 1u8, 1u8, 1u8, 3u8, 2u8, 2u8, 2u8, 1u8, 2u8, 3u8, 1u8, 2u8, 2u8, 1u8, 2u8, 3u8, 2u8, 2u8, 1u8, 2u8, 2u8, 3u8, 2u8, 1u8, 1u8, 2u8, 2u8, 1u8, 1u8, 3u8, 2u8, 2u8, 2u8, 1u8, 2u8, 3u8, 1u8, 2u8, 1u8, 3u8, 2u8, 1u8, 2u8, 2u8, 2u8, 3u8, 1u8, 1u8, 2u8, 3u8, 1u8, 2u8, 1u8, 3u8, 1u8, 3u8, 1u8, 1u8, 2u8, 2u8, 2u8, 3u8, 2u8, 1u8, 1u8, 2u8, 2u8, 3u8, 2u8, 1u8, 2u8, 2u8, 1u8, 3u8, 1u8, 2u8, 2u8, 1u8, 2u8, 3u8, 2u8, 2u8, 1u8, 1u8, 2u8, 3u8, 2u8, 2u8, 2u8, 1u8, 1u8, 2u8, 1u8, 2u8, 1u8, 2u8, 3u8, 2u8, 1u8, 2u8, 3u8, 2u8, 1u8, 2u8, 3u8, 2u8, 1u8, 2u8, 1u8, 1u8, 1u8, 1u8, 3u8, 2u8, 3u8, 1u8, 3u8, 1u8, 1u8, 2u8, 3u8, 1u8, 3u8, 1u8, 3u8, 2u8, 1u8, 1u8, 1u8, 2u8, 3u8, 1u8, 3u8, 1u8, 3u8, 2u8, 1u8, 1u8, 3u8, 1u8, 3u8, 2u8, 3u8, 1u8, 1u8, 2u8, 1u8, 1u8, 3u8, 1u8, 3u8, 2u8, 3u8, 1u8, 1u8, 1u8, 3u8, 2u8, 3u8, 1u8, 3u8, 1u8, 1u8, 1u8, 1u8, 2u8, 1u8, 3u8, 3u8, 1u8, 1u8, 2u8, 3u8, 3u8, 1u8, 1u8, 3u8, 2u8, 1u8, 3u8, 1u8, 1u8, 1u8, 3u8, 1u8, 2u8, 3u8, 1u8, 1u8, 3u8, 3u8, 2u8, 1u8, 1u8, 3u8, 3u8, 1u8, 2u8, 1u8, 3u8, 1u8, 3u8, 1u8, 2u8, 1u8, 2u8, 1u8, 1u8, 3u8, 3u8, 1u8, 2u8, 3u8, 1u8, 1u8, 3u8, 1u8, 2u8, 1u8, 3u8, 1u8, 1u8, 3u8, 2u8, 1u8, 3u8, 3u8, 1u8, 1u8, 2u8, 1u8, 3u8, 1u8, 3u8, 1u8, 3u8, 1u8, 1u8, 1u8, 2u8, 3u8, 3u8, 1u8, 1u8, 3u8, 2u8, 1u8, 3u8, 3u8, 1u8, 1u8, 2u8, 1u8, 3u8, 1u8, 2u8, 1u8, 1u8, 3u8, 3u8, 1u8, 2u8, 3u8, 1u8, 1u8, 3u8, 3u8, 2u8, 1u8, 1u8, 1u8, 3u8, 1u8, 4u8, 1u8, 1u8, 1u8, 2u8, 2u8, 1u8, 4u8, 1u8, 1u8, 4u8, 3u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 2u8, 2u8, 4u8, 1u8, 1u8, 1u8, 4u8, 2u8, 2u8, 1u8, 2u8, 1u8, 1u8, 2u8, 4u8, 1u8, 2u8, 1u8, 4u8, 2u8, 1u8, 1u8, 4u8, 1u8, 1u8, 2u8, 2u8, 1u8, 4u8, 1u8, 2u8, 2u8, 1u8, 1u8, 1u8, 2u8, 2u8, 1u8, 4u8, 1u8, 1u8, 2u8, 4u8, 1u8, 2u8, 1u8, 2u8, 2u8, 1u8, 1u8, 4u8, 1u8, 2u8, 2u8, 4u8, 1u8, 1u8, 1u8, 4u8, 2u8, 1u8, 1u8, 2u8, 1u8, 4u8, 2u8, 2u8, 1u8, 1u8, 2u8, 4u8, 1u8, 2u8, 1u8, 1u8, 2u8, 2u8, 1u8, 1u8, 1u8, 4u8, 4u8, 1u8, 3u8, 1u8, 1u8, 1u8, 2u8, 4u8, 1u8, 1u8, 1u8, 2u8, 1u8, 3u8, 4u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 2u8, 4u8, 2u8, 1u8, 2u8, 1u8, 1u8, 4u8, 2u8, 1u8, 2u8, 1u8, 2u8, 4u8, 1u8, 1u8, 1u8, 4u8, 2u8, 1u8, 2u8, 1u8, 2u8, 4u8, 1u8, 1u8, 2u8, 1u8, 2u8, 4u8, 2u8, 1u8, 1u8, 4u8, 1u8, 1u8, 2u8, 1u8, 2u8, 4u8, 2u8, 1u8, 1u8, 1u8, 2u8, 4u8, 2u8, 1u8, 2u8, 1u8, 1u8, 2u8, 1u8, 2u8, 1u8, 4u8, 1u8, 2u8, 1u8, 4u8, 1u8, 2u8, 1u8, 4u8, 1u8, 2u8, 1u8, 2u8, 1u8, 1u8, 1u8, 1u8, 1u8, 4u8, 3u8, 1u8, 1u8, 1u8, 3u8, 4u8, 1u8, 1u8, 3u8, 1u8, 1u8, 4u8, 1u8, 1u8, 1u8, 4u8, 1u8, 1u8, 3u8, 1u8, 1u8, 4u8, 3u8, 1u8, 1u8, 4u8, 1u8, 1u8, 1u8, 1u8, 3u8, 4u8, 1u8, 1u8, 3u8, 1u8, 1u8, 1u8, 1u8, 3u8, 1u8, 4u8, 1u8, 1u8, 1u8, 4u8, 1u8, 3u8, 1u8, 3u8, 1u8, 1u8, 1u8, 4u8, 1u8, 4u8, 1u8, 1u8, 1u8, 3u8, 1u8, 2u8, 1u8, 1u8, 4u8, 1u8, 2u8, 2u8, 1u8, 1u8, 2u8, 1u8, 4u8, 2u8, 1u8, 1u8, 2u8, 3u8, 2u8]
+
+const C128_STOP_PATTERN: Slice[U8] = [2u8, 3u8, 3u8, 1u8, 1u8, 1u8, 2u8]
+
+@NoGC
+fun IsDigitByte(b: U8) -> Bool {
+	b >= b'0' && b <= b'9'
+}
+
+@NoGC
+fun CountDigitsFrom(data: Slice[U8], start: I64) -> I64 {
+	var i = start
+	for i < data.Len() && IsDigitByte(data[i]) {
+		i += 1
+	}
+	i - start
+}
+
+@NoGC
+fun NeedsSetA(b: U8) -> Bool {
+	b < 32u8
+}
+
+/// Encodes `input` as Code 128 (or GS1-128 when `gs1 == true`, prepending FNC1).
+/// Automatically switches between Code Sets A, B, and C for compact output with Mod-103 checksum.
+pub fun EncodeCode128Internal(input: String, gs1: Bool) -> LinearCode ! BarcodeError {
+	let data = input.Bytes()
+	let n = data.Len()
+	if n == 0 {
+		return .Err(BarcodeError.InvalidInput("code128: input must not be empty"))
+	}
+	if n > 200 {
+		return .Err(BarcodeError.LimitExceeded("code128: input exceeds 200 bytes"))
+	}
+	var i: I64 = 0
+	for i < n {
+		if data[i] > 127u8 {
+			return .Err(BarcodeError.InvalidInput("code128: input must be 7-bit ASCII"))
+		}
+		i += 1
+	}
+
+	let codes: List[I64] = []
+	var curSet: I64 = 0 // 0=A, 1=B, 2=C
+	let initDigits = CountDigitsFrom(data, 0)
+	if initDigits >= 4 || initDigits == 2 && n == 2 {
+		curSet = 2
+		codes.Push(C128_CODE_START_C)
+	} else if NeedsSetA(data[0]) {
+		curSet = 0
+		codes.Push(C128_CODE_START_A)
+	} else {
+		curSet = 1
+		codes.Push(C128_CODE_START_B)
+	}
+	if gs1 {
+		codes.Push(C128_CODE_FNC1)
+	}
+
+	i = 0
+	for i < n {
+		// Check for GS1 FNC1 separator encoded as ASCII GS (0x1D).
+		if gs1 && data[i] == 0x1Du8 {
+			codes.Push(C128_CODE_FNC1)
+			i += 1
+			continue
+		}
+		let dCount = CountDigitsFrom(data, i)
+		let wantC = if curSet == 2 { dCount >= 2 } else { dCount >= 4 || dCount == 2 && i + 2 == n && n >= 4 }
+		if wantC {
+			if curSet != 2 {
+				codes.Push(C128_CODE_CODE_C)
+				curSet = 2
+			}
+			let val = (data[i] - b'0') as I64 * 10 + (data[i + 1] - b'0') as I64
+			codes.Push(val)
+			i += 2
+		} else {
+			let b = data[i]
+			if b < 32u8 {
+				if curSet != 0 {
+					codes.Push(C128_CODE_CODE_A)
+					curSet = 0
+				}
+				codes.Push(b as I64 + 64)
+			} else if b >= 96u8 {
+				if curSet != 1 {
+					codes.Push(C128_CODE_CODE_B)
+					curSet = 1
+				}
+				codes.Push(b as I64 - 32)
+			} else {
+				if curSet == 2 {
+					codes.Push(C128_CODE_CODE_B)
+					curSet = 1
+				}
+				codes.Push(b as I64 - 32)
+			}
+			i += 1
+		}
+	}
+
+	var check = codes[0]
+	var k: I64 = 1
+	for k < codes.Len() {
+		check += codes[k] * k
+		k += 1
+	}
+	codes.Push(check % 103)
+	codes.Push(C128_CODE_STOP)
+
+	var mods: List[Bool] = []
+	k = 0
+	for k < codes.Len() {
+		let c = codes[k]
+		if c == C128_CODE_STOP {
+			AppendPattern(var mods, C128_STOP_PATTERN, true)
+		} else {
+			let off = c * 6
+			AppendPattern(var mods, C128_PATTERNS[off..off + 6], true)
+		}
+		k += 1
+	}
+	let fmt: BarcodeFormat = if gs1 { .Gs1_128 } else { .Code128 }
+	.Ok(LinearCode{ format: fmt; text: input; modules: mods })
+}
+
+/// Encodes a Code 128 barcode with automatic A/B/C optimal set switching.
+pub fun EncodeCode128(input: String) -> LinearCode ! BarcodeError {
+	EncodeCode128Internal(input, false)
+}
+
+/// Encodes a GS1-128 barcode (Code 128 with leading FNC1 indicator; use `\x1D` for inner FNC1).
+pub fun EncodeGs1_128(input: String) -> LinearCode ! BarcodeError {
+	EncodeCode128Internal(input, true)
+}
+
+@NoGC
+fun DecodeCode128Symbol(runs: Slice[I32], off: I64) -> I64 {
+	var bestCode: I64 = -1
+	var bestVar: F64 = 0.25
+	var c: I64 = 0
+	for c < 106 {
+		let po = c * 6
+		let dist = PatternDistance(runs, off, C128_PATTERNS[po..po + 6], 6, bestVar, 0.70)
+		if dist >= 0.0 && dist < bestVar {
+			bestVar = dist
+			bestCode = c
+		}
+		c += 1
+	}
+	bestCode
+}
+
+/// Attempts to decode a Code 128 or GS1-128 barcode from a single row run array.
+pub fun DecodeCode128Row(runs: Slice[I32], starts: Slice[I32], y: I64, imgWidth: I64, reversed: Bool, opts: DecodeOptions) -> ?ScanResult {
+	let wantC128 = opts.AllowsFormat(.Code128)
+	let wantGs1 = opts.AllowsFormat(.Gs1_128)
+	if !wantC128 && !wantGs1 { return .None }
+	let n = runs.Len()
+	var start: I64 = 1 // Odd index => dark bar.
+	for start + 19 <= n {
+		// Find Start A/B/C.
+		var startCode: I64 = -1
+		var bestVar: F64 = 0.25
+		var cand: I64 = 103
+		for cand <= 105 {
+			let po = cand * 6
+			let dist = PatternDistance(runs, start, C128_PATTERNS[po..po + 6], 6, bestVar, 0.70)
+			if dist >= 0.0 && dist < bestVar {
+				bestVar = dist
+				startCode = cand
+			}
+			cand += 1
+		}
+		if startCode >= 103 {
+			let startW = SumRuns(runs, start, 6)
+			// Quiet zone before start bar (>= ~3 modules; start symbol is 11 modules).
+			if start > 0 && runs[start - 1] as I64 * 4 >= startW {
+				let codes: List[I64] = [startCode]
+				var pos = start + 6
+				var stopped = false
+				var endRun: I64 = pos
+				for pos + 6 <= n {
+					// Check stop pattern (7 runs).
+					if pos + 7 <= n && PatternDistance(runs, pos, C128_STOP_PATTERN, 7, 0.28, 0.75) >= 0.0 {
+						stopped = true
+						endRun = pos + 6
+						break
+					}
+					let sym = DecodeCode128Symbol(runs, pos)
+					if sym < 0 { break }
+					codes.Push(sym)
+					pos += 6
+				}
+				if stopped && codes.Len() >= 3 {
+					let qzAfterOk = endRun + 1 >= n || runs[endRun + 1] as I64 * 4 >= startW
+					if qzAfterOk {
+						let checkIdx = codes.Len() - 1
+						var sum = codes[0]
+						var k: I64 = 1
+						for k < checkIdx {
+							sum += codes[k] * k
+							k += 1
+						}
+						if sum % 103 == codes[checkIdx] {
+							// Decode symbol sequence into bytes.
+							let out: List[U8] = []
+							var curSet = if startCode == 103 {
+								0
+							} else if startCode == 104 {
+								1
+							} else {
+								2
+							}
+							var isGs1 = false
+							var shiftNext = false
+							k = 1
+							for k < checkIdx {
+								let sym = codes[k]
+								if sym == C128_CODE_FNC1 {
+									if k == 1 {
+										isGs1 = true
+									} else {
+										out.Push(0x1Du8)
+									}
+								} else if sym == 99 && curSet != 2 {
+									curSet = 2
+								} else if sym == 100 && curSet != 1 {
+									curSet = 1
+								} else if sym == 101 && curSet != 0 {
+									curSet = 0
+								} else if sym == C128_CODE_SHIFT && curSet != 2 {
+									shiftNext = true
+								} else if sym < 96 || curSet == 2 && sym < 100 {
+									let useSet = if shiftNext {
+										shiftNext = false
+										if curSet == 0 {
+											1
+										} else {
+											0
+										}
+									} else {
+										curSet
+									}
+									if useSet == 2 {
+										out.Push((sym / 10) as U8 + b'0')
+										out.Push((sym % 10) as U8 + b'0')
+									} else if useSet == 0 {
+										if sym < 64 {
+											out.Push((sym + 32) as U8)
+										} else {
+											out.Push((sym - 64) as U8)
+										}
+									} else {
+										out.Push((sym + 32) as U8)
+									}
+								}
+								k += 1
+							}
+							let fmt: BarcodeFormat = if isGs1 { .Gs1_128 } else { .Code128 }
+							if opts.AllowsFormat(fmt) && out.Len() > 0 {
+								let x0 = starts[start] as I64
+								let x1 = starts[endRun] as I64 + runs[endRun] as I64
+								let txt = String.FromBytes(out.AsSlice())
+								return .Some(MakeLinearResult(fmt, txt, y, x0, x1, reversed, imgWidth, opts.parsePayload))
+							}
+						}
+					}
+				}
+			}
+		}
+		start += 2
+	}
+	.None
+}

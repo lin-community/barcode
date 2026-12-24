@@ -1,0 +1,214 @@
+//! Shared 1D linear barcode run-length extraction, normalized pattern matching, and multi-row voting.
+
+import core.math
+
+/// Appends `count` copies of `dark` to `modules`.
+pub fun AppendModules(var modules: List[Bool], count: I64, dark: Bool) {
+	var i: I64 = 0
+	for i < count {
+		modules.Push(dark)
+		i += 1
+	}
+}
+
+/// Encodes alternating bar/space run lengths (starting with `startDark`) into `modules`.
+pub fun AppendPattern(var modules: List[Bool], widths: Slice[U8], startDark: Bool) {
+	var dark = startDark
+	var i: I64 = 0
+	for i < widths.Len() {
+		AppendModules(var modules, widths[i] as I64, dark)
+		dark = !dark
+		i += 1
+	}
+}
+
+/// Extracts alternating light/dark run lengths from row `y` of `m`.
+/// Invariant: even indices (`0, 2, 4, ...`) are LIGHT spaces, odd indices (`1, 3, 5, ...`) are DARK bars.
+/// `starts[i]` stores the starting X pixel coordinate of run `i`.
+pub fun ExtractRowRuns(m: BitMatrix, y: I64, var runs: List[I32], var starts: List[I32]) {
+	runs.Clear()
+	starts.Clear()
+	let w = m.width
+	if y < 0 || y >= m.height || w <= 0 { return }
+	let rowOff = y * w
+	var curDark = m.bits[rowOff] != 0u8
+	if curDark {
+		// Preserve invariant: index 0 is always a light run (length 0).
+		runs.Push(0i32)
+		starts.Push(0i32)
+	}
+	var runStart: I64 = 0
+	var x: I64 = 1
+	for x < w {
+		let d = m.bits[rowOff + x] != 0u8
+		if d != curDark {
+			runs.Push((x - runStart) as I32)
+			starts.Push(runStart as I32)
+			runStart = x
+			curDark = d
+		}
+		x += 1
+	}
+	runs.Push((w - runStart) as I32)
+	starts.Push(runStart as I32)
+}
+
+/// Reverses `runs` (and adjusts `starts` logically) in-place while preserving the
+/// even=light / odd=dark invariant (prepends/strips a 0-length white run as needed).
+pub fun BuildReversedRuns(runs: Slice[I32], starts: Slice[I32], width: I64, var revRuns: List[I32], var revStarts: List[I32]) {
+	revRuns.Clear()
+	revStarts.Clear()
+	let n = runs.Len()
+	if n == 0 { return }
+	let lastIsDark = n - 1 & 1 == 1
+	if lastIsDark {
+		revRuns.Push(0i32)
+		revStarts.Push(0i32)
+	}
+	var i = n - 1
+	for i >= 0 {
+		let r = runs[i]
+		let origStart = starts[i] as I64
+		let origEnd = origStart + r as I64
+		revRuns.Push(r)
+		revStarts.Push((width - origEnd) as I32)
+		i -= 1
+	}
+}
+
+/// Computes ZXing-style normalized variance between `runs[off..off+patLen]` and `pattern`.
+/// Returns scaled error in `[0, maxAvgVariance]` (lower is better), or `-1` on mismatch.
+@NoGC
+pub fun PatternDistance(runs: Slice[I32], off: I64, pattern: Slice[U8], patLen: I64, maxAvgVar: F64, maxIndVar: F64) -> F64 {
+	if off < 0 || off + patLen > runs.Len() { return -1.0 }
+	var total: I64 = 0
+	var patSum: I64 = 0
+	var i: I64 = 0
+	for i < patLen {
+		let r = runs[off + i] as I64
+		if r <= 0 { return -1.0 }
+		total += r
+		patSum += pattern[i] as I64
+		i += 1
+	}
+	if total < patSum || patSum <= 0 { return -1.0 }
+	let unit = total as F64 / patSum as F64
+	let maxIndScaled = maxIndVar * unit
+	var totalVar: F64 = 0.0
+	i = 0
+	for i < patLen {
+		let diff = math.Abs(runs[off + i] as F64 - pattern[i] as F64 * unit)
+		if diff > maxIndScaled { return -1.0 }
+		totalVar += diff
+		i += 1
+	}
+	let avgVar = totalVar / total as F64
+	if avgVar > maxAvgVar {
+		-1.0
+	} else {
+		avgVar
+	}
+}
+
+/// Returns total pixel width of `runs[off..off+count]`.
+@NoGC
+pub fun SumRuns(runs: Slice[I32], off: I64, count: I64) -> I64 {
+	var sum: I64 = 0
+	var i: I64 = 0
+	for i < count {
+		sum += runs[off + i] as I64
+		i += 1
+	}
+	sum
+}
+
+/// Computes `ScanResult` for a decoded 1D symbol with endpoint coordinates.
+pub fun MakeLinearResult(format: BarcodeFormat, text: String, y: I64, x0: I64, x1: I64, reversed: Bool, imgWidth: I64, parsePayload: Bool) -> ScanResult {
+	let sx0 = if reversed { imgWidth - 1 - x1 } else { x0 }
+	let sx1 = if reversed { imgWidth - 1 - x0 } else { x1 }
+	let bytes = List[U8].WithCapacity(text.Len())
+	let tb = text.Bytes()
+	var i: I64 = 0
+	for i < tb.Len() {
+		bytes.Push(tb[i])
+		i += 1
+	}
+	let parsed: ?ParsedPayload = if parsePayload { ParsePayload(text) } else { .None }
+	ScanResult{
+		format: format
+		text: text
+		rawBytes: bytes
+		ecLevel: ""
+		points: [Point{ x: sx0 as F32; y: y as F32 }, Point{ x: sx1 as F32; y: y as F32 }]
+		parsed: parsed
+	}
+}
+
+/// Checks whether a candidate 1D scan result duplicates an already accepted result at a similar vertical span.
+pub fun IsDuplicate1D(existing: List[ScanResult], cand: ScanResult) -> Bool {
+	var i: I64 = 0
+	for i < existing.Len() {
+		let e = existing[i]
+		if e.format == cand.format && e.text == cand.text {
+			if e.points.Len() >= 2 && cand.points.Len() >= 2 {
+				let ey = (e.points[0].y + e.points[1].y) * 0.5 as F32
+				let cy = (cand.points[0].y + cand.points[1].y) * 0.5 as F32
+				let ecx = (e.points[0].x + e.points[1].x) * 0.5 as F32
+				let ccx = (cand.points[0].x + cand.points[1].x) * 0.5 as F32
+				if math.Abs((ey - cy) as F64) < 64.0 && math.Abs((ecx - ccx) as F64) < 128.0 {
+					return true
+				}
+			} else {
+				return true
+			}
+		}
+		i += 1
+	}
+	false
+}
+
+/// Candidate collected during multi-row voting.
+pub struct VoteEntry {
+	pub format: BarcodeFormat
+	pub text: String
+	pub count: I64
+	pub ySum: I64
+	pub x0Min: I64
+	pub x1Max: I64
+}
+
+/// Records a decoded 1D row hit into the voting table.
+pub fun RecordVote(var votes: List[VoteEntry], res: ScanResult) {
+	let y = if res.points.Len() >= 1 { res.points[0].y as I64 } else { 0 }
+	let x0 = if res.points.Len() >= 2 { res.points[0].x as I64 } else { 0 }
+	let x1 = if res.points.Len() >= 2 { res.points[1].x as I64 } else { 0 }
+	var i: I64 = 0
+	for i < votes.Len() {
+		let v = votes[i]
+		if v.format == res.format && v.text == res.text {
+			let avgY = v.ySum / v.count
+			if math.AbsI64(avgY - y) < 120 {
+				votes[i] = VoteEntry{
+					format: v.format
+					text: v.text
+					count: v.count + 1
+					ySum: v.ySum + y
+					x0Min: if x0 < v.x0Min { x0 } else { v.x0Min }
+					x1Max: if x1 > v.x1Max { x1 } else { v.x1Max }
+				}
+				return
+			}
+		}
+		i += 1
+	}
+	if votes.Len() < 128 {
+		votes.Push(VoteEntry{
+			format: res.format
+			text: res.text
+			count: 1
+			ySum: y
+			x0Min: x0
+			x1Max: x1
+		})
+	}
+}

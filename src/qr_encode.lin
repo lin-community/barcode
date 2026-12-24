@@ -1,0 +1,351 @@
+//! ISO/IEC 18004 QR Code Model 2 encoder (Versions 1–40, L/M/Q/H, Numeric/Alphanumeric/UTF-8 Byte/ECI/FNC1).
+
+const QR_MAX_BYTE_CAPACITY: I64 = 2953
+
+struct BitBuffer {
+	bytes: List[U8]
+	bitLen: I64
+}
+
+def BitBuffer {
+	fun New() -> BitBuffer {
+		BitBuffer{ bytes: []; bitLen: 0 }
+	}
+
+	fun AppendBits(var self, val: I64, numBits: I64) {
+		var i = numBits - 1
+		for i >= 0 {
+			if self.bitLen & 7 == 0 {
+				self.bytes.Push(0u8)
+			}
+			let bit = (val >> i & 1) as U8
+			let idx = self.bytes.Len() - 1
+			self.bytes[idx] = self.bytes[idx] | bit << (7 - (self.bitLen & 7)) as U8
+			self.bitLen += 1
+			i -= 1
+		}
+	}
+}
+
+enum QrEncMode {
+	Numeric
+	Alphanumeric
+	Byte
+}
+
+fun IsAllNumeric(data: Slice[U8]) -> Bool {
+	let n = data.Len()
+	if n == 0 { return false }
+	var i: I64 = 0
+	for i < n {
+		if data[i] < b'0' || data[i] > b'9' { return false }
+		i += 1
+	}
+	true
+}
+
+fun IsAllAlphanumeric(data: Slice[U8]) -> Bool {
+	let n = data.Len()
+	if n == 0 { return false }
+	var i: I64 = 0
+	for i < n {
+		if QrAlnumIndex(data[i]) < 0 { return false }
+		i += 1
+	}
+	true
+}
+
+fun ChooseMode(data: Slice[U8]) -> QrEncMode {
+	if IsAllNumeric(data) { return .Numeric }
+	if IsAllAlphanumeric(data) { return .Alphanumeric }
+	.Byte
+}
+
+fun ModeIndicator(mode: QrEncMode) -> I64 {
+	match mode {
+		.Numeric => 1
+		.Alphanumeric => 2
+		.Byte => 4
+	}
+}
+
+fun CharCountBits(mode: QrEncMode, version: I64) -> I64 {
+	let tier = if version <= 9 {
+		0
+	} else if version <= 26 {
+		1
+	} else {
+		2
+	}
+	match mode {
+		.Numeric => if tier == 0 {
+			10
+		} else if tier == 1 {
+			12
+		} else {
+			14
+		}
+		.Alphanumeric => if tier == 0 {
+			9
+		} else if tier == 1 {
+			11
+		} else {
+			13
+		}
+		.Byte => if tier == 0 { 8 } else { 16 }
+	}
+}
+
+fun DataBitsNeeded(dataLen: I64, mode: QrEncMode, version: I64, hasEci: Bool, eciVal: I64, fnc1: Bool) -> I64 {
+	var bits: I64 = 0
+	if hasEci {
+		bits += 4
+		if eciVal < 128 {
+			bits += 8
+		} else if eciVal < 16384 {
+			bits += 16
+		} else {
+			bits += 24
+		}
+	}
+	if fnc1 {
+		bits += 4
+	}
+	bits += 4 + CharCountBits(mode, version)
+	match mode {
+		.Numeric => {
+			bits += dataLen / 3 * 10
+			let rem = dataLen % 3
+			if rem == 1 {
+				bits += 4
+			} else if rem == 2 {
+				bits += 7
+			}
+		}
+		.Alphanumeric => {
+			bits += dataLen / 2 * 11
+			if dataLen % 2 == 1 {
+				bits += 6
+			}
+		}
+		.Byte => {
+			bits += dataLen * 8
+		}
+	}
+	bits
+}
+
+fun AppendEci(var bb: BitBuffer, eci: I64) {
+	bb.AppendBits(7, 4) // ECI mode indicator 0111
+	if eci < 128 {
+		bb.AppendBits(eci, 8)
+	} else if eci < 16384 {
+		bb.AppendBits(0x8000 | eci, 16)
+	} else {
+		bb.AppendBits(0xC00000 | eci, 24)
+	}
+}
+
+fun BuildQrDataCodewords(data: Slice[U8], mode: QrEncMode, version: I64, levelIdx: I64, opts: QrEncodeOptions) -> List[U8] {
+	var bb = BitBuffer.New()
+	match opts.eci {
+		.Some(eciVal) => AppendEci(var bb, eciVal)
+		.None => {}
+	}
+	if opts.fnc1 {
+		bb.AppendBits(5, 4) // FNC1 in first position 0101
+	}
+	let n = data.Len()
+	bb.AppendBits(ModeIndicator(mode), 4)
+	bb.AppendBits(n, CharCountBits(mode, version))
+	match mode {
+		.Numeric => {
+			var i: I64 = 0
+			for i + 3 <= n {
+				let v = (data[i] - b'0') as I64 * 100 + (data[i + 1] - b'0') as I64 * 10 + (data[i + 2] - b'0') as I64
+				bb.AppendBits(v, 10)
+				i += 3
+			}
+			let rem = n - i
+			if rem == 1 {
+				bb.AppendBits((data[i] - b'0') as I64, 4)
+			} else if rem == 2 {
+				let v = (data[i] - b'0') as I64 * 10 + (data[i + 1] - b'0') as I64
+				bb.AppendBits(v, 7)
+			}
+		}
+		.Alphanumeric => {
+			var i: I64 = 0
+			for i + 2 <= n {
+				let v = QrAlnumIndex(data[i]) * 45 + QrAlnumIndex(data[i + 1])
+				bb.AppendBits(v, 11)
+				i += 2
+			}
+			if i < n {
+				bb.AppendBits(QrAlnumIndex(data[i]), 6)
+			}
+		}
+		.Byte => {
+			var i: I64 = 0
+			for i < n {
+				bb.AppendBits(data[i] as I64, 8)
+				i += 1
+			}
+		}
+	}
+
+	let dataCapBytes = QrDataCodewords(version, levelIdx)
+	let dataCapBits = dataCapBytes * 8
+	var terminator = dataCapBits - bb.bitLen
+	if terminator > 4 {
+		terminator = 4
+	}
+	bb.AppendBits(0, terminator)
+	let padBits = 8 - (bb.bitLen & 7) & 7
+	bb.AppendBits(0, padBits)
+	var padByte = 0xEC
+	for bb.bytes.Len() < dataCapBytes {
+		bb.bytes.Push(padByte as U8)
+		padByte = if padByte == 0xEC { 0x11 } else { 0xEC }
+	}
+	bb.bytes
+}
+
+fun InterleaveWithEcc(dataCode: Slice[U8], version: I64, levelIdx: I64) -> List[U8] {
+	let numBlocks = QrEcBlockCount(version, levelIdx)
+	let blockEccLen = QrEcCodewordsPerBlock(version, levelIdx)
+	let totalCode = QrTotalCodewords(version)
+	let numShortBlocks = numBlocks - totalCode % numBlocks
+	let shortBlockLen = totalCode / numBlocks
+	let shortDataLen = shortBlockLen - blockEccLen
+	let divisor = RsComputeDivisor(blockEccLen)
+
+	let dataBlocks: List[List[U8]] = []
+	let eccBlocks: List[List[U8]] = []
+	var offset: I64 = 0
+	var b: I64 = 0
+	for b < numBlocks {
+		let datLen = if b < numShortBlocks { shortDataLen } else { shortDataLen + 1 }
+		let blk = List[U8].WithCapacity(datLen)
+		var i: I64 = 0
+		for i < datLen {
+			blk.Push(dataCode[offset + i])
+			i += 1
+		}
+		offset += datLen
+		let ecc = RsComputeRemainder(blk.AsSlice(), divisor.AsSlice())
+		dataBlocks.Push(blk)
+		eccBlocks.Push(ecc)
+		b += 1
+	}
+
+	let out = List[U8].WithCapacity(totalCode)
+	var col: I64 = 0
+	for col < shortDataLen + 1 {
+		b = 0
+		for b < numBlocks {
+			if col < dataBlocks[b].Len() {
+				out.Push(dataBlocks[b][col])
+			}
+			b += 1
+		}
+		col += 1
+	}
+	col = 0
+	for col < blockEccLen {
+		b = 0
+		for b < numBlocks {
+			out.Push(eccBlocks[b][col])
+			b += 1
+		}
+		col += 1
+	}
+	out
+}
+
+/// Encodes raw bytes as an ISO/IEC 18004 QR Code Model 2 `BitMatrix` with full options.
+pub fun EncodeQrBytesWithOptions(data: Slice[U8], opts: QrEncodeOptions) -> BitMatrix ! BarcodeError {
+	let n = data.Len()
+	if n > QR_MAX_BYTE_CAPACITY {
+		return .Err(BarcodeError.LimitExceeded("qr: payload exceeds Version 40 capacity"))
+	}
+	if opts.minVersion < 1 || opts.minVersion > QR_MAX_VERSION {
+		return .Err(BarcodeError.InvalidInput("qr: minVersion must be in 1..40"))
+	}
+	var hasEci = false
+	var eciVal: I64 = 0
+	match opts.eci {
+		.Some(v) => {
+			if v < 0 || v > 999999 {
+				return .Err(BarcodeError.InvalidInput("qr: ECI assignment must be in 0..999999"))
+			}
+			hasEci = true
+			eciVal = v
+		}
+		.None => {}
+	}
+	let levelIdx = QrLevelIndex(opts.ecLevel)
+	let mode = ChooseMode(data)
+	var version = opts.minVersion
+	var found = false
+	for version <= QR_MAX_VERSION {
+		let needed = DataBitsNeeded(n, mode, version, hasEci, eciVal, opts.fnc1)
+		let cap = QrDataCodewords(version, levelIdx) * 8
+		if needed <= cap {
+			found = true
+			break
+		}
+		version += 1
+	}
+	if !found {
+		return .Err(BarcodeError.LimitExceeded("qr: payload does not fit in requested error correction level"))
+	}
+
+	let dataCode = BuildQrDataCodewords(data, mode, version, levelIdx, opts)
+	let allCodewords = InterleaveWithEcc(dataCode.AsSlice(), version, levelIdx)
+	let size = version * 4 + 17
+	var matrix = NewBitMatrix(size, size)
+	var isFunc = NewZeroU8(size * size)
+	DrawQrFunctionPatterns(var matrix, var isFunc, version)
+	PlaceQrCodewords(var matrix, isFunc.AsSlice(), allCodewords.AsSlice())
+
+	var bestMask: I64 = 0
+	var bestPenalty: I64 = 9223372036854775807
+	var mask: I64 = 0
+	for mask < 8 {
+		ApplyQrMask(var matrix, isFunc.AsSlice(), mask)
+		DrawQrFormatBits(var matrix, opts.ecLevel, mask)
+		let score = QrPenaltyScore(matrix)
+		if score < bestPenalty {
+			bestPenalty = score
+			bestMask = mask
+		}
+		ApplyQrMask(var matrix, isFunc.AsSlice(), mask)
+		mask += 1
+	}
+	ApplyQrMask(var matrix, isFunc.AsSlice(), bestMask)
+	DrawQrFormatBits(var matrix, opts.ecLevel, bestMask)
+	.Ok(matrix)
+}
+
+/// Encodes a UTF-8 string into a QR Code Model 2 `BitMatrix` with the requested error correction level.
+pub fun EncodeQr(data: String, ec: QrEcLevel) -> BitMatrix ! BarcodeError {
+	let opts = QrEncodeOptions{
+		ecLevel: ec
+		eci: .None
+		fnc1: false
+		minVersion: 1
+	}
+	EncodeQrBytesWithOptions(data.Bytes(), opts)
+}
+
+/// Encodes raw bytes into a QR Code Model 2 `BitMatrix` with the requested error correction level.
+pub fun EncodeQrBytes(data: Slice[U8], ec: QrEcLevel) -> BitMatrix ! BarcodeError {
+	let opts = QrEncodeOptions{
+		ecLevel: ec
+		eci: .None
+		fnc1: false
+		minVersion: 1
+	}
+	EncodeQrBytesWithOptions(data, opts)
+}

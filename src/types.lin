@@ -1,0 +1,558 @@
+//! Core types, constants, error definitions, and pre-allocation budget validators for `barcode`.
+
+import std.strings
+
+const I64_MAX_VAL: I64 = 9223372036854775807
+/// Maximum permitted image width or height in pixels.
+pub const MAX_IMAGE_DIM: I64 = 8192
+/// Maximum permitted image pixel count (32 MP).
+pub const MAX_IMAGE_PIXELS: I64 = 33_554_432
+/// Maximum permitted results returned from `DecodeMulti`.
+pub const MAX_MULTI_RESULTS: I64 = 64
+/// Maximum permitted render width or height in pixels.
+pub const MAX_RENDER_DIM: I64 = 4096
+/// Maximum permitted render pixel count (16 MP).
+pub const MAX_RENDER_PIXELS: I64 = 16_777_216
+
+/// Structured error categories returned by `barcode`.
+pub enum BarcodeErrorKind {
+	InvalidInput
+	LimitExceeded
+	NotFound
+	Checksum
+	ReedSolomon
+	Unsupported
+	Format
+}
+
+/// Structured error returned by all fallible `barcode` operations.
+pub struct BarcodeError {
+	pub kind: BarcodeErrorKind
+	pub message: String
+}
+
+def BarcodeErrorKind: Eq, ToString {
+	pub fun Eq(self, other: BarcodeErrorKind) -> Bool {
+		match self {
+			.InvalidInput => match other {
+				.InvalidInput => true
+				_ => false
+			}
+			.LimitExceeded => match other {
+				.LimitExceeded => true
+				_ => false
+			}
+			.NotFound => match other {
+				.NotFound => true
+				_ => false
+			}
+			.Checksum => match other {
+				.Checksum => true
+				_ => false
+			}
+			.ReedSolomon => match other {
+				.ReedSolomon => true
+				_ => false
+			}
+			.Unsupported => match other {
+				.Unsupported => true
+				_ => false
+			}
+			.Format => match other {
+				.Format => true
+				_ => false
+			}
+		}
+	}
+
+	pub fun ToString(self) -> String {
+		match self {
+			.InvalidInput => "InvalidInput"
+			.LimitExceeded => "LimitExceeded"
+			.NotFound => "NotFound"
+			.Checksum => "Checksum"
+			.ReedSolomon => "ReedSolomon"
+			.Unsupported => "Unsupported"
+			.Format => "Format"
+		}
+	}
+}
+
+def BarcodeError {
+	pub fun New(kind: BarcodeErrorKind, message: String) -> BarcodeError {
+		BarcodeError{ kind: kind; message: message }
+	}
+
+	pub fun InvalidInput(msg: String) -> BarcodeError {
+		BarcodeError{ kind: .InvalidInput; message: msg }
+	}
+
+	pub fun LimitExceeded(msg: String) -> BarcodeError {
+		BarcodeError{ kind: .LimitExceeded; message: msg }
+	}
+
+	pub fun NotFound(msg: String) -> BarcodeError {
+		BarcodeError{ kind: .NotFound; message: msg }
+	}
+
+	pub fun Checksum(msg: String) -> BarcodeError {
+		BarcodeError{ kind: .Checksum; message: msg }
+	}
+
+	pub fun ReedSolomon(msg: String) -> BarcodeError {
+		BarcodeError{ kind: .ReedSolomon; message: msg }
+	}
+
+	pub fun Unsupported(msg: String) -> BarcodeError {
+		BarcodeError{ kind: .Unsupported; message: msg }
+	}
+
+	pub fun Format(msg: String) -> BarcodeError {
+		BarcodeError{ kind: .Format; message: msg }
+	}
+}
+
+def BarcodeError: Eq, ToString {
+	pub fun Eq(self, other: BarcodeError) -> Bool {
+		self.kind == other.kind && self.message == other.message
+	}
+
+	pub fun ToString(self) -> String {
+		self.kind.ToString() + ": " + self.message
+	}
+}
+
+/// Supported barcode symbologies (Phase 1 active; DataMatrix/Pdf417/Aztec reserved for Phase 2).
+pub enum BarcodeFormat {
+	QrCode
+	Ean13
+	Ean8
+	UpcA
+	UpcE
+	Code128
+	Gs1_128
+	Code39
+	Code93
+	Itf
+	Itf14
+	Codabar
+	// Reserved for Phase 2 (0.2.0):
+	DataMatrix
+	Pdf417
+	Aztec
+}
+
+def BarcodeFormat: Eq, ToString {
+	pub fun Eq(self, other: BarcodeFormat) -> Bool {
+		match self {
+			.QrCode => match other {
+				.QrCode => true
+				_ => false
+			}
+			.Ean13 => match other {
+				.Ean13 => true
+				_ => false
+			}
+			.Ean8 => match other {
+				.Ean8 => true
+				_ => false
+			}
+			.UpcA => match other {
+				.UpcA => true
+				_ => false
+			}
+			.UpcE => match other {
+				.UpcE => true
+				_ => false
+			}
+			.Code128 => match other {
+				.Code128 => true
+				_ => false
+			}
+			.Gs1_128 => match other {
+				.Gs1_128 => true
+				_ => false
+			}
+			.Code39 => match other {
+				.Code39 => true
+				_ => false
+			}
+			.Code93 => match other {
+				.Code93 => true
+				_ => false
+			}
+			.Itf => match other {
+				.Itf => true
+				_ => false
+			}
+			.Itf14 => match other {
+				.Itf14 => true
+				_ => false
+			}
+			.Codabar => match other {
+				.Codabar => true
+				_ => false
+			}
+			.DataMatrix => match other {
+				.DataMatrix => true
+				_ => false
+			}
+			.Pdf417 => match other {
+				.Pdf417 => true
+				_ => false
+			}
+			.Aztec => match other {
+				.Aztec => true
+				_ => false
+			}
+		}
+	}
+
+	pub fun ToString(self) -> String {
+		match self {
+			.QrCode => "QR_CODE"
+			.Ean13 => "EAN_13"
+			.Ean8 => "EAN_8"
+			.UpcA => "UPC_A"
+			.UpcE => "UPC_E"
+			.Code128 => "CODE_128"
+			.Gs1_128 => "GS1_128"
+			.Code39 => "CODE_39"
+			.Code93 => "CODE_93"
+			.Itf => "ITF"
+			.Itf14 => "ITF_14"
+			.Codabar => "CODABAR"
+			.DataMatrix => "DATA_MATRIX"
+			.Pdf417 => "PDF_417"
+			.Aztec => "AZTEC"
+		}
+	}
+}
+
+/// QR Code error correction level (ISO/IEC 18004).
+pub enum QrEcLevel {
+	L
+	M
+	Q
+	H
+}
+
+def QrEcLevel: Eq, ToString {
+	pub fun Eq(self, other: QrEcLevel) -> Bool {
+		match self {
+			.L => match other {
+				.L => true
+				_ => false
+			}
+			.M => match other {
+				.M => true
+				_ => false
+			}
+			.Q => match other {
+				.Q => true
+				_ => false
+			}
+			.H => match other {
+				.H => true
+				_ => false
+			}
+		}
+	}
+
+	pub fun ToString(self) -> String {
+		match self {
+			.L => "L"
+			.M => "M"
+			.Q => "Q"
+			.H => "H"
+		}
+	}
+}
+
+/// Raw 8-bit grayscale image view (zero-copy friendly for YUV Y-planes).
+pub struct LumaImage {
+	pub width: I64
+	pub height: I64
+	pub stride: I64
+	pub pixels: Slice[U8]
+}
+
+/// Raw RGBA8 image buffer returned by renderers and accepted by decoders.
+pub struct RgbaImage {
+	pub width: I64
+	pub height: I64
+	pub stride: I64
+	pub pixels: List[U8]
+}
+
+/// 2D point in image pixel coordinates.
+pub struct Point {
+	pub x: F32
+	pub y: F32
+}
+
+/// Compact 2D bit matrix (row-major, 1 byte per bit: 0 = light/white, 1 = dark/black).
+pub struct BitMatrix {
+	pub width: I64
+	pub height: I64
+	pub bits: List[U8]
+}
+
+/// Encoded 1D linear barcode module pattern (`true` = dark bar, `false` = light space).
+pub struct LinearCode {
+	pub format: BarcodeFormat
+	pub text: String
+	pub modules: List[Bool]
+}
+
+/// Structured WiFi network configuration payload (`WIFI:...;;`).
+pub struct WifiPayload {
+	pub auth: String
+	pub ssid: String
+	pub password: String
+	pub hidden: Bool
+}
+
+/// Structured contact card payload (vCard / MeCard).
+pub struct ContactPayload {
+	pub name: String
+	pub phone: String
+	pub email: String
+	pub org: String
+	pub address: String
+	pub isMeCard: Bool
+}
+
+/// Structured TOTP/HOTP provisioning URI payload (`otpauth://...`).
+pub struct OtpAuthPayload {
+	pub kind: String
+	pub label: String
+	pub secret: String
+	pub issuer: String
+	pub algorithm: String
+	pub digits: I64
+	pub period: I64
+	pub counter: I64
+}
+
+/// Single TLV entry in an EMVCo payment QR payload.
+pub struct EmvTlv {
+	pub tag: String
+	pub value: String
+}
+
+/// Structured EMVCo Merchant-Presented QR payload with verified CRC16-CCITT.
+pub struct EmvCoPayload {
+	pub merchantName: String
+	pub merchantCity: String
+	pub currency: String
+	pub amount: String
+	pub countryCode: String
+	pub crc: String
+	pub fields: List[EmvTlv]
+}
+
+/// Single GS1 Application Identifier entry.
+pub struct Gs1Element {
+	pub ai: String
+	pub value: String
+}
+
+/// Structured GS1-128 / GS1 QR Application Identifier payload.
+pub struct Gs1AiPayload {
+	pub gtin: String
+	pub batch: String
+	pub expiry: String
+	pub serial: String
+	pub count: String
+	pub elements: List[Gs1Element]
+}
+
+/// Structured URI / Email / Tel / SMS / Geo / VEvent payload.
+pub struct SimplePayload {
+	pub value: String
+	pub extra: String
+}
+
+/// Parsed business payload attached to `ScanResult.parsed`.
+pub enum ParsedPayload {
+	WiFi(WifiPayload)
+	VCard(ContactPayload)
+	MeCard(ContactPayload)
+	OtpAuth(OtpAuthPayload)
+	EmvCo(EmvCoPayload)
+	Gs1Ai(Gs1AiPayload)
+	Uri(String)
+	Email(SimplePayload)
+	Tel(String)
+	Sms(SimplePayload)
+	Geo(SimplePayload)
+	VEvent(SimplePayload)
+}
+
+/// Decoded barcode result with raw bytes, text, EC level, corner/endpoint coordinates, and optional parsed payload.
+pub struct ScanResult {
+	pub format: BarcodeFormat
+	pub text: String
+	pub rawBytes: List[U8]
+	pub ecLevel: String
+	pub points: List[Point]
+	pub parsed: ?ParsedPayload
+}
+
+/// Decoding configuration options.
+pub struct DecodeOptions {
+	pub formats: List[BarcodeFormat] = []
+	pub tryHarder: Bool = false
+	pub tryRotate: Bool = true
+	pub tryInverted: Bool = false
+	pub maxResults: I64 = 16
+	pub parsePayload: Bool = true
+	pub itfAllowedLengths: List[I64] = [6, 8, 10, 12, 14, 16, 20, 24]
+}
+
+def DecodeOptions {
+	/// Returns default decoding options scanning all Phase 1 formats.
+	pub fun Default() -> DecodeOptions {
+		DecodeOptions{
+			formats: []
+			tryHarder: false
+			tryRotate: true
+			tryInverted: false
+			maxResults: 16
+			parsePayload: true
+			itfAllowedLengths: [6, 8, 10, 12, 14, 16, 20, 24]
+		}
+	}
+
+	/// Returns true if `fmt` is enabled by `self.formats` (empty list enables all Phase 1 formats).
+	pub fun AllowsFormat(self, fmt: BarcodeFormat) -> Bool {
+		let n = self.formats.Len()
+		if n == 0 { return true }
+		var i: I64 = 0
+		for i < n {
+			if self.formats[i] == fmt { return true }
+			i += 1
+		}
+		false
+	}
+
+	/// Returns true if any 1D linear barcode format is enabled.
+	pub fun AllowsAny1D(self) -> Bool {
+		if self.formats.Len() == 0 { return true }
+		self.AllowsFormat(.Ean13) || self.AllowsFormat(.Ean8) || self.AllowsFormat(.UpcA) || self.AllowsFormat(.UpcE) || self.AllowsFormat(.Code128) || self.AllowsFormat(.Gs1_128) || self.AllowsFormat(.Code39) || self.AllowsFormat(.Code93) || self.AllowsFormat(.Itf) || self.AllowsFormat(.Itf14) || self.AllowsFormat(.Codabar)
+	}
+}
+
+/// Optional QR encoder settings supporting ECI assignment, FNC1 indicator, and minimum version.
+pub struct QrEncodeOptions {
+	pub ecLevel: QrEcLevel = .M
+	pub eci: ?I64 = .None
+	pub fnc1: Bool = false
+	pub minVersion: I64 = 1
+}
+
+def QrEncodeOptions {
+	pub fun Default() -> QrEncodeOptions {
+		QrEncodeOptions{
+			ecLevel: .M
+			eci: .None
+			fnc1: false
+			minVersion: 1
+		}
+	}
+}
+
+const ZERO_CHUNK_128: Slice[U8] = [0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8]
+
+/// Allocates a zero-filled `List[U8]` of `n` bytes using non-aliasing `.rodata` chunk copies.
+pub fun NewZeroU8(n: I64) -> List[U8] {
+	let out = List[U8].WithCapacity(n)
+	var rem = n
+	for rem >= 128 {
+		out.AppendSlice(ZERO_CHUNK_128)
+		rem -= 128
+	}
+	if rem > 0 {
+		out.AppendSlice(ZERO_CHUNK_128[0..rem])
+	}
+	out
+}
+
+/// Allocates a zero-filled `List[I32]` of `n` elements.
+pub fun NewZeroI32(n: I64) -> List[I32] {
+	let out = List[I32].WithCapacity(n)
+	var i: I64 = 0
+	for i < n {
+		out.Push(0i32)
+		i += 1
+	}
+	out
+}
+
+/// Validates grayscale image dimensions, stride, pixel budget, and buffer length before allocation.
+pub fun ValidateLumaBuffer(width: I64, height: I64, stride: I64, byteLen: I64) -> Unit ! BarcodeError {
+	if width <= 0 || height <= 0 {
+		return .Err(BarcodeError.InvalidInput("barcode: image dimensions must be positive"))
+	}
+	if stride < width {
+		return .Err(BarcodeError.InvalidInput("barcode: image stride must be >= width"))
+	}
+	if width > MAX_IMAGE_DIM || height > MAX_IMAGE_DIM {
+		return .Err(BarcodeError.LimitExceeded("barcode: image dimension exceeds MAX_IMAGE_DIM"))
+	}
+	if width > MAX_IMAGE_PIXELS / height {
+		return .Err(BarcodeError.LimitExceeded("barcode: image pixel count exceeds MAX_IMAGE_PIXELS"))
+	}
+	let required = (height - 1) * stride + width
+	if byteLen < required {
+		return .Err(BarcodeError.InvalidInput("barcode: image buffer shorter than (height - 1) * stride + width"))
+	}
+	.Ok({})
+}
+
+/// Validates RGBA8 image dimensions, stride, pixel budget, and buffer length before allocation.
+pub fun ValidateRgbaBuffer(width: I64, height: I64, stride: I64, byteLen: I64) -> Unit ! BarcodeError {
+	if width <= 0 || height <= 0 {
+		return .Err(BarcodeError.InvalidInput("barcode: image dimensions must be positive"))
+	}
+	if width > MAX_IMAGE_DIM || height > MAX_IMAGE_DIM {
+		return .Err(BarcodeError.LimitExceeded("barcode: image dimension exceeds MAX_IMAGE_DIM"))
+	}
+	if width > MAX_IMAGE_PIXELS / height {
+		return .Err(BarcodeError.LimitExceeded("barcode: image pixel count exceeds MAX_IMAGE_PIXELS"))
+	}
+	let rowBytes = width * 4
+	if stride < rowBytes {
+		return .Err(BarcodeError.InvalidInput("barcode: RGBA stride must be >= width * 4"))
+	}
+	if height > 1 && height - 1 > (I64_MAX_VAL - rowBytes) / stride {
+		return .Err(BarcodeError.LimitExceeded("barcode: RGBA buffer size overflows"))
+	}
+	let required = (height - 1) * stride + rowBytes
+	if byteLen < required {
+		return .Err(BarcodeError.InvalidInput("barcode: RGBA buffer shorter than (height - 1) * stride + width * 4"))
+	}
+	.Ok({})
+}
+
+/// Clamps `maxResults` into `[1, MAX_MULTI_RESULTS]` after validating non-negative input.
+pub fun ValidateMaxResults(maxResults: I64) -> I64 ! BarcodeError {
+	if maxResults <= 0 {
+		return .Err(BarcodeError.InvalidInput("barcode: maxResults must be positive"))
+	}
+	if maxResults > MAX_MULTI_RESULTS {
+		return .Err(BarcodeError.LimitExceeded("barcode: maxResults exceeds MAX_MULTI_RESULTS"))
+	}
+	.Ok(maxResults)
+}
+
+/// Helper converting `List[U8]` to UTF-8 `String` when valid, or `.None`.
+pub fun BytesToValidUtf8(bytes: Slice[U8]) -> ?String {
+	let s = String.FromBytes(bytes)
+	if s.IsValidUtf8() {
+		.Some(s)
+	} else {
+		.None
+	}
+}

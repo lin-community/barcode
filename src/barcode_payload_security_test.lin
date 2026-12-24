@@ -1,0 +1,120 @@
+@file:When(BuildTarget.IS_TEST)
+
+import std.testing
+
+// Test #11: WiFi special characters escaping round-trip & control char rejection.
+@Test
+fun TestWifiEscapingAndInjectionDefense(t: ^testing.Test) {
+	let ssid = "Lab;WiFi:2.4\"\\x"
+	let pass = "p@ss;word:1,2\\\""
+	let encoded = t.AssertOk(EncodeWifi("WPA2", ssid, pass, true))
+	let parsed = t.AssertOk(ParseWifi(encoded))
+	t.Equal(parsed.auth, "WPA2")
+	t.Equal(parsed.ssid, ssid)
+	t.Equal(parsed.password, pass)
+	t.Assert(parsed.hidden, "hidden flag lost")
+
+	let ctrlErr = t.AssertErr(EncodeWifi("WPA", "bad\nssid", "12345678", false))
+	t.Equal(ctrlErr.kind, .InvalidInput)
+}
+
+// Test #12: EMVCo TLV parse/encode + 1-byte tampered CRC16 returns .Checksum.
+@Test
+fun TestEmvCoTlvAndCrcTamper(t: ^testing.Test) {
+	let fields: List[EmvTlv] = [EmvTlv{ tag: "00"; value: "01" }, EmvTlv{ tag: "01"; value: "12" }, EmvTlv{ tag: "53"; value: "840" }, EmvTlv{ tag: "54"; value: "42.50" }, EmvTlv{ tag: "58"; value: "US" }, EmvTlv{ tag: "59"; value: "ACME COFFEE" }, EmvTlv{ tag: "60"; value: "SEATTLE" }]
+	let raw = t.AssertOk(EncodeEmvCo(fields))
+	let p = t.AssertOk(ParseEmvCo(raw))
+	t.Equal(p.merchantName, "ACME COFFEE")
+	t.Equal(p.merchantCity, "SEATTLE")
+	t.Equal(p.currency, "840")
+	t.Equal(p.amount, "42.50")
+	t.Equal(p.countryCode, "US")
+
+	// Tamper 1 byte in CRC.
+	let lastCh = raw.ByteAt(raw.Len() - 1)
+	let badLast = if lastCh == b'0' { "1" } else { "0" }
+	let tampered = raw.Slice(0, raw.Len() - 1) + badLast
+	let err = t.AssertErr(ParseEmvCo(tampered))
+	t.Equal(err.kind, .Checksum)
+}
+
+// Test #13: OtpAuth / VCard / MeCard / Gs1Ai / Geo / Uri parsing & validation.
+@Test
+fun TestOtherBusinessPayloads(t: ^testing.Test) {
+	let otp = t.AssertOk(ParseOtpAuth("otpauth://totp/Lin:alice@example.com?secret=JBSWY3DPEHPK3PXP&issuer=Lin&digits=6&period=30"))
+	t.Equal(otp.kind, "totp")
+	t.Equal(otp.secret, "JBSWY3DPEHPK3PXP")
+	t.Equal(otp.issuer, "Lin")
+	t.Equal(otp.digits, 6)
+	t.Equal(otp.period, 30)
+
+	let badOtp = t.AssertErr(ParseOtpAuth("otpauth://totp/Bad?secret=INVALID!89"))
+	t.Equal(badOtp.kind, .InvalidInput)
+
+	let vcard = t.AssertOk(ParseVCard("""
+		BEGIN:VCARD
+		VERSION:3.0
+		FN:Alice Lin
+		ORG:LinLab
+		TEL:+1-555-0100
+		EMAIL:alice@lin.dev
+		ADR:;;123 Main
+		END:VCARD
+		"""))
+	t.Equal(vcard.name, "Alice Lin")
+	t.Equal(vcard.org, "LinLab")
+	t.Equal(vcard.phone, "+1-555-0100")
+	t.Equal(vcard.email, "alice@lin.dev")
+
+	let mecard = t.AssertOk(ParseMeCard("MECARD:N:Bob;TEL:5550199;EMAIL:bob@lin.dev;;"))
+	t.Equal(mecard.name, "Bob")
+	t.Equal(mecard.phone, "5550199")
+	t.Assert(mecard.isMeCard, "expected MeCard flag")
+
+	let gs1 = t.AssertOk(ParseGs1Ai("(01)09501101530003(17)281231(10)BATCH42(21)SN998(30)12"))
+	t.Equal(gs1.gtin, "09501101530003")
+	t.Equal(gs1.expiry, "281231")
+	t.Equal(gs1.batch, "BATCH42")
+	t.Equal(gs1.serial, "SN998")
+	t.Equal(gs1.count, "12")
+
+	match ParsePayload("geo:37.7749,-122.4194") {
+		.Some(.Geo(gp)) => {
+			t.Equal(gp.value, "37.7749")
+			t.Equal(gp.extra, "-122.4194")
+		}
+		_ => t.Fail("expected Geo payload")
+	}
+}
+
+// Test #14: Invalid pixel budgets and buffer bounds fail closed before allocation.
+@Test
+fun TestImageBudgetValidationFailClosed(t: ^testing.Test) {
+	let empty: List[U8] = []
+	let e0 = t.AssertErr(RgbaToLuma(empty.AsSlice(), 0, 0, 0))
+	t.Equal(e0.kind, .InvalidInput)
+
+	let eDim = t.AssertErr(RgbaToLuma(empty.AsSlice(), 10000, 100, 40000))
+	t.Equal(eDim.kind, .LimitExceeded)
+
+	let shortBuf = NewZeroU8(100)
+	let eShort = t.AssertErr(HybridBinarizer(LumaImage{
+		width: 20
+		height: 20
+		stride: 20
+		pixels: shortBuf.AsSlice()
+	}))
+	t.Equal(eShort.kind, .InvalidInput)
+}
+
+// Test #15: SVG color XSS injection rejected strictly with .InvalidInput.
+@Test
+fun TestSvgColorXssRejected(t: ^testing.Test) {
+	let mat = t.AssertOk(EncodeQr("SAFE-SVG", .L))
+	let xss = "#000\" onload=\"alert(1)"
+	let err = t.AssertErr(ToSvg(mat, 4, 2, xss, "#fff"))
+	t.Equal(err.kind, .InvalidInput)
+
+	let okSvg = t.AssertOk(ToSvg(mat, 4, 2, "#000000", "#fff"))
+	t.Assert(okSvg.StartsWith("<svg "), "expected valid SVG header")
+}

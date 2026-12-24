@@ -1,0 +1,237 @@
+//! GF(256) (polynomial `0x11D`) Reed-Solomon encoder and Berlekamp-Massey + Chien + Forney decoder.
+
+const GF_EXP: Slice[U8] = [1u8, 2u8, 4u8, 8u8, 16u8, 32u8, 64u8, 128u8, 29u8, 58u8, 116u8, 232u8, 205u8, 135u8, 19u8, 38u8, 76u8, 152u8, 45u8, 90u8, 180u8, 117u8, 234u8, 201u8, 143u8, 3u8, 6u8, 12u8, 24u8, 48u8, 96u8, 192u8, 157u8, 39u8, 78u8, 156u8, 37u8, 74u8, 148u8, 53u8, 106u8, 212u8, 181u8, 119u8, 238u8, 193u8, 159u8, 35u8, 70u8, 140u8, 5u8, 10u8, 20u8, 40u8, 80u8, 160u8, 93u8, 186u8, 105u8, 210u8, 185u8, 111u8, 222u8, 161u8, 95u8, 190u8, 97u8, 194u8, 153u8, 47u8, 94u8, 188u8, 101u8, 202u8, 137u8, 15u8, 30u8, 60u8, 120u8, 240u8, 253u8, 231u8, 211u8, 187u8, 107u8, 214u8, 177u8, 127u8, 254u8, 225u8, 223u8, 163u8, 91u8, 182u8, 113u8, 226u8, 217u8, 175u8, 67u8, 134u8, 17u8, 34u8, 68u8, 136u8, 13u8, 26u8, 52u8, 104u8, 208u8, 189u8, 103u8, 206u8, 129u8, 31u8, 62u8, 124u8, 248u8, 237u8, 199u8, 147u8, 59u8, 118u8, 236u8, 197u8, 151u8, 51u8, 102u8, 204u8, 133u8, 23u8, 46u8, 92u8, 184u8, 109u8, 218u8, 169u8, 79u8, 158u8, 33u8, 66u8, 132u8, 21u8, 42u8, 84u8, 168u8, 77u8, 154u8, 41u8, 82u8, 164u8, 85u8, 170u8, 73u8, 146u8, 57u8, 114u8, 228u8, 213u8, 183u8, 115u8, 230u8, 209u8, 191u8, 99u8, 198u8, 145u8, 63u8, 126u8, 252u8, 229u8, 215u8, 179u8, 123u8, 246u8, 241u8, 255u8, 227u8, 219u8, 171u8, 75u8, 150u8, 49u8, 98u8, 196u8, 149u8, 55u8, 110u8, 220u8, 165u8, 87u8, 174u8, 65u8, 130u8, 25u8, 50u8, 100u8, 200u8, 141u8, 7u8, 14u8, 28u8, 56u8, 112u8, 224u8, 221u8, 167u8, 83u8, 166u8, 81u8, 162u8, 89u8, 178u8, 121u8, 242u8, 249u8, 239u8, 195u8, 155u8, 43u8, 86u8, 172u8, 69u8, 138u8, 9u8, 18u8, 36u8, 72u8, 144u8, 61u8, 122u8, 244u8, 245u8, 247u8, 243u8, 251u8, 235u8, 203u8, 139u8, 11u8, 22u8, 44u8, 88u8, 176u8, 125u8, 250u8, 233u8, 207u8, 131u8, 27u8, 54u8, 108u8, 216u8, 173u8, 71u8, 142u8, 1u8, 2u8, 4u8, 8u8, 16u8, 32u8, 64u8, 128u8, 29u8, 58u8, 116u8, 232u8, 205u8, 135u8, 19u8, 38u8, 76u8, 152u8, 45u8, 90u8, 180u8, 117u8, 234u8, 201u8, 143u8, 3u8, 6u8, 12u8, 24u8, 48u8, 96u8, 192u8, 157u8, 39u8, 78u8, 156u8, 37u8, 74u8, 148u8, 53u8, 106u8, 212u8, 181u8, 119u8, 238u8, 193u8, 159u8, 35u8, 70u8, 140u8, 5u8, 10u8, 20u8, 40u8, 80u8, 160u8, 93u8, 186u8, 105u8, 210u8, 185u8, 111u8, 222u8, 161u8, 95u8, 190u8, 97u8, 194u8, 153u8, 47u8, 94u8, 188u8, 101u8, 202u8, 137u8, 15u8, 30u8, 60u8, 120u8, 240u8, 253u8, 231u8, 211u8, 187u8, 107u8, 214u8, 177u8, 127u8, 254u8, 225u8, 223u8, 163u8, 91u8, 182u8, 113u8, 226u8, 217u8, 175u8, 67u8, 134u8, 17u8, 34u8, 68u8, 136u8, 13u8, 26u8, 52u8, 104u8, 208u8, 189u8, 103u8, 206u8, 129u8, 31u8, 62u8, 124u8, 248u8, 237u8, 199u8, 147u8, 59u8, 118u8, 236u8, 197u8, 151u8, 51u8, 102u8, 204u8, 133u8, 23u8, 46u8, 92u8, 184u8, 109u8, 218u8, 169u8, 79u8, 158u8, 33u8, 66u8, 132u8, 21u8, 42u8, 84u8, 168u8, 77u8, 154u8, 41u8, 82u8, 164u8, 85u8, 170u8, 73u8, 146u8, 57u8, 114u8, 228u8, 213u8, 183u8, 115u8, 230u8, 209u8, 191u8, 99u8, 198u8, 145u8, 63u8, 126u8, 252u8, 229u8, 215u8, 179u8, 123u8, 246u8, 241u8, 255u8, 227u8, 219u8, 171u8, 75u8, 150u8, 49u8, 98u8, 196u8, 149u8, 55u8, 110u8, 220u8, 165u8, 87u8, 174u8, 65u8, 130u8, 25u8, 50u8, 100u8, 200u8, 141u8, 7u8, 14u8, 28u8, 56u8, 112u8, 224u8, 221u8, 167u8, 83u8, 166u8, 81u8, 162u8, 89u8, 178u8, 121u8, 242u8, 249u8, 239u8, 195u8, 155u8, 43u8, 86u8, 172u8, 69u8, 138u8, 9u8, 18u8, 36u8, 72u8, 144u8, 61u8, 122u8, 244u8, 245u8, 247u8, 243u8, 251u8, 235u8, 203u8, 139u8, 11u8, 22u8, 44u8, 88u8, 176u8, 125u8, 250u8, 233u8, 207u8, 131u8, 27u8, 54u8, 108u8, 216u8, 173u8, 71u8, 142u8, 1u8, 2u8]
+
+const GF_LOG: Slice[U8] = [0u8, 0u8, 1u8, 25u8, 2u8, 50u8, 26u8, 198u8, 3u8, 223u8, 51u8, 238u8, 27u8, 104u8, 199u8, 75u8, 4u8, 100u8, 224u8, 14u8, 52u8, 141u8, 239u8, 129u8, 28u8, 193u8, 105u8, 248u8, 200u8, 8u8, 76u8, 113u8, 5u8, 138u8, 101u8, 47u8, 225u8, 36u8, 15u8, 33u8, 53u8, 147u8, 142u8, 218u8, 240u8, 18u8, 130u8, 69u8, 29u8, 181u8, 194u8, 125u8, 106u8, 39u8, 249u8, 185u8, 201u8, 154u8, 9u8, 120u8, 77u8, 228u8, 114u8, 166u8, 6u8, 191u8, 139u8, 98u8, 102u8, 221u8, 48u8, 253u8, 226u8, 152u8, 37u8, 179u8, 16u8, 145u8, 34u8, 136u8, 54u8, 208u8, 148u8, 206u8, 143u8, 150u8, 219u8, 189u8, 241u8, 210u8, 19u8, 92u8, 131u8, 56u8, 70u8, 64u8, 30u8, 66u8, 182u8, 163u8, 195u8, 72u8, 126u8, 110u8, 107u8, 58u8, 40u8, 84u8, 250u8, 133u8, 186u8, 61u8, 202u8, 94u8, 155u8, 159u8, 10u8, 21u8, 121u8, 43u8, 78u8, 212u8, 229u8, 172u8, 115u8, 243u8, 167u8, 87u8, 7u8, 112u8, 192u8, 247u8, 140u8, 128u8, 99u8, 13u8, 103u8, 74u8, 222u8, 237u8, 49u8, 197u8, 254u8, 24u8, 227u8, 165u8, 153u8, 119u8, 38u8, 184u8, 180u8, 124u8, 17u8, 68u8, 146u8, 217u8, 35u8, 32u8, 137u8, 46u8, 55u8, 63u8, 209u8, 91u8, 149u8, 188u8, 207u8, 205u8, 144u8, 135u8, 151u8, 178u8, 220u8, 252u8, 190u8, 97u8, 242u8, 86u8, 211u8, 171u8, 20u8, 42u8, 93u8, 158u8, 132u8, 60u8, 57u8, 83u8, 71u8, 109u8, 65u8, 162u8, 31u8, 45u8, 67u8, 216u8, 183u8, 123u8, 164u8, 118u8, 196u8, 23u8, 73u8, 236u8, 127u8, 12u8, 111u8, 246u8, 108u8, 161u8, 59u8, 82u8, 41u8, 157u8, 85u8, 170u8, 251u8, 96u8, 134u8, 177u8, 187u8, 204u8, 62u8, 90u8, 203u8, 89u8, 95u8, 176u8, 156u8, 169u8, 160u8, 81u8, 11u8, 245u8, 22u8, 235u8, 122u8, 117u8, 44u8, 215u8, 79u8, 174u8, 213u8, 233u8, 230u8, 231u8, 173u8, 232u8, 116u8, 214u8, 244u8, 234u8, 168u8, 80u8, 88u8, 175u8]
+
+/// Multiplies two elements in GF(256) modulo `0x11D`.
+@NoGC
+pub fun GfMul(a: U8, b: U8) -> U8 {
+	if a == 0u8 || b == 0u8 { return 0u8 }
+	GF_EXP[GF_LOG[a as I64] as I64 + GF_LOG[b as I64] as I64]
+}
+
+/// Returns the multiplicative inverse of non-zero `a` in GF(256) (returns 0 for 0).
+@NoGC
+pub fun GfInv(a: U8) -> U8 {
+	if a == 0u8 { return 0u8 }
+	GF_EXP[255 - GF_LOG[a as I64] as I64]
+}
+
+/// Returns `alpha^exp` in GF(256).
+@NoGC
+pub fun GfExp(exp: I64) -> U8 {
+	var e = exp % 255
+	if e < 0 {
+		e += 255
+	}
+	GF_EXP[e]
+}
+
+/// Builds the QR Reed-Solomon generator polynomial of degree `degree` (monic, highest degree first).
+pub fun RsComputeDivisor(degree: I64) -> List[U8] {
+	let result = NewZeroU8(degree)
+	result[degree - 1] = 1u8
+	var root: U8 = 1u8
+	var i: I64 = 0
+	for i < degree {
+		var j: I64 = 0
+		for j < degree {
+			result[j] = GfMul(result[j], root)
+			if j + 1 < degree {
+				result[j] = result[j] ^ result[j + 1]
+			}
+			j += 1
+		}
+		root = GfMul(root, 2u8)
+		i += 1
+	}
+	result
+}
+
+/// Computes `eccLen` Reed-Solomon parity bytes for `data` using generator polynomial `divisor`.
+pub fun RsComputeRemainder(data: Slice[U8], divisor: Slice[U8]) -> List[U8] {
+	let degree = divisor.Len()
+	let rem = NewZeroU8(degree)
+	let n = data.Len()
+	var i: I64 = 0
+	for i < n {
+		let factor = data[i] ^ rem[0]
+		var j: I64 = 0
+		for j < degree - 1 {
+			rem[j] = rem[j + 1] ^ GfMul(divisor[j], factor)
+			j += 1
+		}
+		rem[degree - 1] = GfMul(divisor[degree - 1], factor)
+		i += 1
+	}
+	rem
+}
+
+/// Evaluates polynomial `poly` (stored highest-degree first: `poly[0] * x^(n-1) + ... + poly[n-1]`) at `x`.
+@NoGC
+fun PolyEvalHigh(poly: Slice[U8], x: U8) -> U8 {
+	let n = poly.Len()
+	if n == 0 { return 0u8 }
+	var acc = poly[0]
+	var i: I64 = 1
+	for i < n {
+		acc = GfMul(acc, x) ^ poly[i]
+		i += 1
+	}
+	acc
+}
+
+/// Computes syndromes `S_i = r(alpha^i)` for `i = 0..eccLen-1`. Returns true if all syndromes are 0.
+fun ComputeSyndromes(code: Slice[U8], eccLen: I64, var syn: List[U8]) -> Bool {
+	syn.Clear()
+	var allZero = true
+	var i: I64 = 0
+	for i < eccLen {
+		let s = PolyEvalHigh(code, GfExp(i))
+		if s != 0u8 {
+			allZero = false
+		}
+		syn.Push(s)
+		i += 1
+	}
+	allZero
+}
+
+/// Berlekamp-Massey algorithm computing the error locator polynomial `sigma(x) = sigma[0] + sigma[1]*x + ...`
+/// in ascending-power order (`sigma[0] == 1`).
+fun BerlekampMassey(syn: Slice[U8], eccLen: I64) -> List[U8] {
+	var c = NewZeroU8(eccLen + 1)
+	var b = NewZeroU8(eccLen + 1)
+	c[0] = 1u8
+	b[0] = 1u8
+	var l: I64 = 0
+	var m: I64 = 1
+	var bb: U8 = 1u8
+	var n: I64 = 0
+	for n < eccLen {
+		var d = syn[n]
+		var i: I64 = 1
+		for i <= l {
+			d = d ^ GfMul(c[i], syn[n - i])
+			i += 1
+		}
+		if d == 0u8 {
+			m += 1
+		} else {
+			let t = List[U8].WithCapacity(eccLen + 1)
+			var k: I64 = 0
+			for k <= eccLen {
+				t.Push(c[k])
+				k += 1
+			}
+			let coef = GfMul(d, GfInv(bb))
+			k = 0
+			for k + m <= eccLen {
+				c[k + m] = c[k + m] ^ GfMul(coef, b[k])
+				k += 1
+			}
+			if 2 * l <= n {
+				l = n + 1 - l
+				b = t
+				bb = d
+				m = 1
+			} else {
+				m += 1
+			}
+		}
+		n += 1
+	}
+	// Trim trailing zeros to exact degree l.
+	let sigma = List[U8].WithCapacity(l + 1)
+	var i: I64 = 0
+	for i <= l {
+		sigma.Push(c[i])
+		i += 1
+	}
+	sigma
+}
+
+/// Evaluates ascending-power polynomial `p[0] + p[1]*x + ...` at `x`.
+@NoGC
+fun PolyEvalLow(p: Slice[U8], x: U8) -> U8 {
+	var acc: U8 = 0u8
+	var i = p.Len() - 1
+	for i >= 0 {
+		acc = GfMul(acc, x) ^ p[i]
+		i -= 1
+	}
+	acc
+}
+
+/// Corrects errors in-place inside `codewords` (data + `eccLen` parity bytes, total length `<= 255`).
+/// Uses Syndrome -> Berlekamp-Massey -> Chien search -> Forney algorithm (QR generator roots `alpha^0..alpha^(eccLen-1)`).
+/// Returns the number of corrected bytes, or `.ReedSolomon` when uncorrectable.
+pub fun RsDecode(var codewords: List[U8], eccLen: I64) -> I64 ! BarcodeError {
+	let n = codewords.Len()
+	if eccLen <= 0 || eccLen >= n || n > 255 {
+		return .Err(BarcodeError.InvalidInput("rs: invalid codeword or ECC length"))
+	}
+	var syn = List[U8].WithCapacity(eccLen)
+	if ComputeSyndromes(codewords.AsSlice(), eccLen, var syn) { return .Ok(0) }
+	let sigma = BerlekampMassey(syn.AsSlice(), eccLen)
+	let errCount = sigma.Len() - 1
+	let maxErrors = eccLen / 2
+	if errCount <= 0 || errCount > maxErrors {
+		return .Err(BarcodeError.ReedSolomon("rs: too many errors to correct"))
+	}
+	// Error evaluator polynomial Omega(x) = S(x) * sigma(x) mod x^eccLen (ascending order).
+	let omega = NewZeroU8(eccLen)
+	var i: I64 = 0
+	for i < eccLen {
+		var j: I64 = 0
+		for j <= errCount && i + j < eccLen {
+			omega[i + j] = omega[i + j] ^ GfMul(syn[i], sigma[j])
+			j += 1
+		}
+		i += 1
+	}
+	// Formal derivative sigma'(x) in GF(2^m): odd-index coefficients shift down by 1.
+	let sigmaDeriv = NewZeroU8(errCount)
+	i = 1
+	for i <= errCount {
+		sigmaDeriv[i - 1] = sigma[i]
+		i += 2
+	}
+	// Chien search: find positions j (0 = lowest degree, n - 1 - j = index in codewords).
+	let errPositions: List[I64] = []
+	let errXInv: List[U8] = []
+	var j: I64 = 0
+	for j < n {
+		let xInv = GfExp(-j)
+		if PolyEvalLow(sigma.AsSlice(), xInv) == 0u8 {
+			errPositions.Push(j)
+			errXInv.Push(xInv)
+		}
+		j += 1
+	}
+	if errPositions.Len() != errCount {
+		return .Err(BarcodeError.ReedSolomon("rs: error locator degree mismatch"))
+	}
+	// Forney algorithm (first consecutive root b = 0): e_j = X_j * Omega(X_j^-1) / sigma'(X_j^-1).
+	i = 0
+	for i < errCount {
+		let pos = errPositions[i]
+		let xInv = errXInv[i]
+		let denom = PolyEvalLow(sigmaDeriv.AsSlice(), xInv)
+		if denom == 0u8 {
+			return .Err(BarcodeError.ReedSolomon("rs: singular Forney denominator"))
+		}
+		let num = PolyEvalLow(omega.AsSlice(), xInv)
+		let x = GfExp(pos)
+		let mag = GfMul(x, GfMul(num, GfInv(denom)))
+		let idx = n - 1 - pos
+		codewords[idx] = codewords[idx] ^ mag
+		i += 1
+	}
+	// Verify correction eliminated all syndromes.
+	if !ComputeSyndromes(codewords.AsSlice(), eccLen, var syn) {
+		return .Err(BarcodeError.ReedSolomon("rs: post-correction syndrome verification failed"))
+	}
+	.Ok(errCount)
+}

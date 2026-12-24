@@ -1,0 +1,359 @@
+//! `@NoGC` + `core.simd` RGBA-to-luma preprocessing and ZXing 8x8 `HybridBinarizer`.
+//!
+//! `unsafe` is strictly scoped to pinned `fixed` buffer pointers for SIMD/vectorized luma
+//! conversion and tight inner loops over already-validated image dimensions.
+
+import core.simd
+
+const BLOCK_SIZE_POWER: I64 = 3
+const BLOCK_SIZE: I64 = 8
+const BLOCK_SIZE_MASK: I64 = 7
+const MINIMUM_DIMENSION: I64 = 40
+const MIN_DYNAMIC_RANGE: I64 = 24
+
+/// Converts an RGBA8 row slice into 8-bit grayscale luma using fixed-point BT.601
+/// `(77 * R + 150 * G + 29 * B) >> 8`, accelerated with `core.simd.I32x4` and scalar tail.
+@NoGC
+fun RgbaRowToLumaRaw(src: *U8, dst: *U8, width: I64) {
+	let wR = simd.I32x4.Splat(77i32)
+	let wG = simd.I32x4.Splat(150i32)
+	let wB = simd.I32x4.Splat(29i32)
+	var x: I64 = 0
+	let simdEnd = width - width % 4
+	// SAFETY: Caller validates src has >= width * 4 readable bytes and dst has >= width writable bytes.
+	unsafe {
+		for x < simdEnd {
+			let base = x * 4
+			let rv = simd.I32x4.New(*(src + base) as I32, *(src + base + 4) as I32, *(src + base + 8) as I32, *(src + base + 12) as I32)
+			let gv = simd.I32x4.New(*(src + base + 1) as I32, *(src + base + 5) as I32, *(src + base + 9) as I32, *(src + base + 13) as I32)
+			let bv = simd.I32x4.New(*(src + base + 2) as I32, *(src + base + 6) as I32, *(src + base + 10) as I32, *(src + base + 14) as I32)
+			let yv = rv * wR + gv * wG + bv * wB
+			*(dst + x) = (yv.x0 >> 8i32) as U8
+			*(dst + x + 1) = (yv.x1 >> 8i32) as U8
+			*(dst + x + 2) = (yv.x2 >> 8i32) as U8
+			*(dst + x + 3) = (yv.x3 >> 8i32) as U8
+			x += 4
+		}
+		for x < width {
+			let base = x * 4
+			let r = *(src + base) as I32
+			let g = *(src + base + 1) as I32
+			let b = *(src + base + 2) as I32
+			*(dst + x) = (77i32 * r + 150i32 * g + 29i32 * b >> 8i32) as U8
+			x += 1
+		}
+	}
+}
+
+/// Converts an RGBA8 image slice into a tightly packed `width * height` 8-bit grayscale buffer.
+/// Uses fixed-point `(77 * R + 150 * G + 29 * B) >> 8` with `core.simd.I32x4` acceleration.
+pub fun RgbaToLuma(rgba: Slice[U8], width: I64, height: I64, stride: I64) -> List[U8] ! BarcodeError {
+	match ValidateRgbaBuffer(width, height, stride, rgba.Len()) {
+		.Ok(_) => {}
+		.Err(e) => return .Err(e)
+	}
+	let total = width * height
+	let out = NewZeroU8(total)
+	let outSlice = out.AsSlice()
+	fixed (rgba, outSlice) {
+		// SAFETY: ValidateRgbaBuffer verified rgba covers (height - 1) * stride + width * 4 bytes,
+		// and out was allocated with exactly width * height bytes.
+		unsafe {
+			let sp = rgba.AsPtr()
+			let dp = outSlice.AsPtr()
+			var y: I64 = 0
+			for y < height {
+				RgbaRowToLumaRaw(sp + y * stride, dp + y * width, width)
+				y += 1
+			}
+		}
+	}
+	.Ok(out)
+}
+
+/// Converts an RGBA8 image slice directly into a caller-provided grayscale buffer (reused when sized).
+pub fun RgbaToLumaInto(rgba: Slice[U8], width: I64, height: I64, stride: I64, var dst: List[U8]) -> Unit ! BarcodeError {
+	match ValidateRgbaBuffer(width, height, stride, rgba.Len()) {
+		.Ok(_) => {}
+		.Err(e) => return .Err(e)
+	}
+	let total = width * height
+	if dst.Len() < total {
+		dst.Reserve(total - dst.Len())
+		for dst.Len() < total {
+			dst.Push(0u8)
+		}
+	}
+	let outSlice = dst.AsSlice()
+	fixed (rgba, outSlice) {
+		// SAFETY: ValidateRgbaBuffer verified rgba covers (height - 1) * stride + width * 4 bytes,
+		// and dst has at least width * height bytes.
+		unsafe {
+			let sp = rgba.AsPtr()
+			let dp = outSlice.AsPtr()
+			var y: I64 = 0
+			for y < height {
+				RgbaRowToLumaRaw(sp + y * stride, dp + y * width, width)
+				y += 1
+			}
+		}
+	}
+	.Ok({})
+}
+
+/// Computes a global histogram threshold (ZXing `GlobalHistogramBinarizer` fallback for small images).
+@NoGC
+fun ComputeGlobalThresholdRaw(pixels: *U8, width: I64, height: I64, stride: I64) -> I64 {
+	var minVal: I64 = 255
+	var maxVal: I64 = 0
+	var sum: I64 = 0
+	var y: I64 = 0
+	// SAFETY: Caller verified pixel bounds for (height - 1) * stride + width.
+	unsafe {
+		for y < height {
+			let row = pixels + y * stride
+			var x: I64 = 0
+			for x < width {
+				let v = *(row + x) as I64
+				if v < minVal {
+					minVal = v
+				}
+				if v > maxVal {
+					maxVal = v
+				}
+				sum += v
+				x += 1
+			}
+			y += 1
+		}
+	}
+	if maxVal - minVal < MIN_DYNAMIC_RANGE { return minVal / 2 }
+	let mean = sum / (width * height)
+	(minVal + maxVal + mean * 2) / 4
+}
+
+/// Applies ZXing's 8x8 block adaptive `HybridBinarizer` with 5x5 neighborhood black-point smoothing.
+/// Resistant to lighting gradients, shadows, glare, and paper creases while suppressing flat-block noise.
+pub fun HybridBinarizer(img: LumaImage) -> BitMatrix ! BarcodeError {
+	match ValidateLumaBuffer(img.width, img.height, img.stride, img.pixels.Len()) {
+		.Ok(_) => {}
+		.Err(e) => return .Err(e)
+	}
+	let w = img.width
+	let h = img.height
+	let stride = img.stride
+	let total = w * h
+	let bits = NewZeroU8(total)
+	let src = img.pixels
+	let dst = bits.AsSlice()
+
+	if w < MINIMUM_DIMENSION || h < MINIMUM_DIMENSION {
+		fixed (src, dst) {
+			// SAFETY: ValidateLumaBuffer verified src and dst sizes.
+			unsafe {
+				let sp = src.AsPtr()
+				let dp = dst.AsPtr()
+				let thr = ComputeGlobalThresholdRaw(sp, w, h, stride)
+				var y: I64 = 0
+				for y < h {
+					let sRow = sp + y * stride
+					let dRow = dp + y * w
+					var x: I64 = 0
+					for x < w {
+						*(dRow + x) = if *(sRow + x) as I64 <= thr { 1u8 } else { 0u8 }
+						x += 1
+					}
+					y += 1
+				}
+			}
+		}
+		return .Ok(BitMatrix{ width: w; height: h; bits: bits })
+	}
+
+	var subW = w >> BLOCK_SIZE_POWER
+	if w & BLOCK_SIZE_MASK != 0 {
+		subW += 1
+	}
+	var subH = h >> BLOCK_SIZE_POWER
+	if h & BLOCK_SIZE_MASK != 0 {
+		subH += 1
+	}
+	let blackPoints = NewZeroI32(subW * subH)
+	let bpSlice = blackPoints.AsSlice()
+
+	fixed (src, bpSlice, dst) {
+		// SAFETY: ValidateLumaBuffer verified src covers (h - 1) * stride + w bytes;
+		// blackPoints has subW * subH elements; dst has w * h bytes.
+		unsafe {
+			let sp = src.AsPtr()
+			let bpp = bpSlice.AsPtr()
+			let dp = dst.AsPtr()
+			let maxYOffset = h - BLOCK_SIZE
+			let maxXOffset = w - BLOCK_SIZE
+
+			var by: I64 = 0
+			for by < subH {
+				var yOff = by << BLOCK_SIZE_POWER
+				if yOff > maxYOffset {
+					yOff = maxYOffset
+				}
+				var bx: I64 = 0
+				for bx < subW {
+					var xOff = bx << BLOCK_SIZE_POWER
+					if xOff > maxXOffset {
+						xOff = maxXOffset
+					}
+
+					var sum: I64 = 0
+					var minV: I64 = 255
+					var maxV: I64 = 0
+					var yy: I64 = 0
+					var rowPtr = sp + yOff * stride + xOff
+					for yy < BLOCK_SIZE {
+						var xx: I64 = 0
+						for xx < BLOCK_SIZE {
+							let p = *(rowPtr + xx) as I64
+							sum += p
+							if p < minV {
+								minV = p
+							}
+							if p > maxV {
+								maxV = p
+							}
+							xx += 1
+						}
+						if maxV - minV > MIN_DYNAMIC_RANGE {
+							yy += 1
+							rowPtr = rowPtr + stride
+							for yy < BLOCK_SIZE {
+								var xx2: I64 = 0
+								for xx2 < BLOCK_SIZE {
+									sum += *(rowPtr + xx2) as I64
+									xx2 += 1
+								}
+								yy += 1
+								rowPtr = rowPtr + stride
+							}
+							break
+						}
+						yy += 1
+						rowPtr = rowPtr + stride
+					}
+
+					var avg = sum >> BLOCK_SIZE_POWER * 2
+					if maxV - minV <= MIN_DYNAMIC_RANGE {
+						avg = minV / 2
+						if by > 0 && bx > 0 {
+							let top = *(bpp + (by - 1) * subW + bx) as I64
+							let left = *(bpp + by * subW + (bx - 1)) as I64
+							let topLeft = *(bpp + (by - 1) * subW + (bx - 1)) as I64
+							let neighbor = (top + 2 * left + topLeft) / 4
+							if minV < neighbor {
+								avg = neighbor
+							}
+						}
+					}
+					*(bpp + by * subW + bx) = avg as I32
+					bx += 1
+				}
+				by += 1
+			}
+
+			// 5x5 neighborhood smoothing and per-block thresholding.
+			by = 0
+			for by < subH {
+				var yOff = by << BLOCK_SIZE_POWER
+				if yOff > maxYOffset {
+					yOff = maxYOffset
+				}
+				var top = by
+				if top < 2 {
+					top = 2
+				}
+				if top > subH - 3 {
+					top = subH - 3
+				}
+				var bx: I64 = 0
+				for bx < subW {
+					var xOff = bx << BLOCK_SIZE_POWER
+					if xOff > maxXOffset {
+						xOff = maxXOffset
+					}
+					var left = bx
+					if left < 2 {
+						left = 2
+					}
+					if left > subW - 3 {
+						left = subW - 3
+					}
+
+					var sum: I64 = 0
+					var z: I64 = -2
+					for z <= 2 {
+						let rowOff = (top + z) * subW + left
+						sum += *(bpp + rowOff - 2) as I64
+						sum += *(bpp + rowOff - 1) as I64
+						sum += *(bpp + rowOff) as I64
+						sum += *(bpp + rowOff + 1) as I64
+						sum += *(bpp + rowOff + 2) as I64
+						z += 1
+					}
+					let thr = sum / 25
+					var yy: I64 = 0
+					for yy < BLOCK_SIZE {
+						let sRow = sp + (yOff + yy) * stride + xOff
+						let dRow = dp + (yOff + yy) * w + xOff
+						var xx: I64 = 0
+						for xx < BLOCK_SIZE {
+							*(dRow + xx) = if *(sRow + xx) as I64 <= thr { 1u8 } else { 0u8 }
+							xx += 1
+						}
+						yy += 1
+					}
+					bx += 1
+				}
+				by += 1
+			}
+		}
+	}
+	.Ok(BitMatrix{ width: w; height: h; bits: bits })
+}
+
+/// Returns an inverted copy of `m` (dark <-> light) for scanning light-on-dark symbols.
+pub fun InvertBitMatrix(m: BitMatrix) -> BitMatrix {
+	let n = m.bits.Len()
+	let out = List[U8].WithCapacity(n)
+	var i: I64 = 0
+	for i < n {
+		out.Push(if m.bits[i] == 0u8 { 1u8 } else { 0u8 })
+		i += 1
+	}
+	BitMatrix{ width: m.width; height: m.height; bits: out }
+}
+
+/// Returns a 90-degree clockwise rotated copy of `m`.
+pub fun RotateBitMatrix90(m: BitMatrix) -> BitMatrix {
+	let nw = m.height
+	let nh = m.width
+	let out = NewZeroU8(nw * nh)
+	let src = m.bits.AsSlice()
+	let dst = out.AsSlice()
+	fixed (src, dst) {
+		// SAFETY: src has m.width * m.height bytes; dst has nw * nh == m.width * m.height bytes.
+		unsafe {
+			let sp = src.AsPtr()
+			let dp = dst.AsPtr()
+			var y: I64 = 0
+			for y < m.height {
+				let nx = m.height - 1 - y
+				var x: I64 = 0
+				for x < m.width {
+					*(dp + x * nw + nx) = *(sp + y * m.width + x)
+					x += 1
+				}
+				y += 1
+			}
+		}
+	}
+	BitMatrix{ width: nw; height: nh; bits: out }
+}

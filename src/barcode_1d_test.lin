@@ -1,0 +1,139 @@
+@file:When(BuildTarget.IS_TEST)
+
+import std.testing
+
+fun FlipRgbaHorizontal(src: RgbaImage) -> RgbaImage {
+	let dst = RgbaImage{
+		width: src.width
+		height: src.height
+		stride: src.stride
+		pixels: NewZeroU8(src.pixels.Len())
+	}
+	var y: I64 = 0
+	for y < src.height {
+		var x: I64 = 0
+		for x < src.width {
+			let sp = y * src.stride + x * 4
+			let dp = y * dst.stride + (src.width - 1 - x) * 4
+			dst.pixels[dp] = src.pixels[sp]
+			dst.pixels[dp + 1] = src.pixels[sp + 1]
+			dst.pixels[dp + 2] = src.pixels[sp + 2]
+			dst.pixels[dp + 3] = 255u8
+			x += 1
+		}
+		y += 1
+	}
+	dst
+}
+
+// Test #7: EAN-13, EAN-8, UPC-A, UPC-E round-trip + bad check digit rejection.
+@Test
+fun TestEanAndUpcRoundTripAndChecksum(t: ^testing.Test) {
+	let opts = DecodeOptions.Default()
+
+	let ean13 = t.AssertOk(EncodeEan13("690123456789"))
+	t.Equal(ean13.text.Len(), 13)
+	let ean13Res = t.AssertOk(DecodeRgba(t.AssertOk(ToRgba1D(ean13, 3, 50, 14)), opts))
+	t.Equal(ean13Res.format, .Ean13)
+	t.Equal(ean13Res.text, ean13.text)
+
+	// Tampered EAN-13 check digit rejected.
+	let badEan13 = ean13.text.Slice(0, 12) + (if ean13.text.ByteAt(12) == b'0' { "1" } else { "0" })
+	let err13 = t.AssertErr(EncodeEan13(badEan13))
+	t.Equal(err13.kind, .Checksum)
+
+	let ean8 = t.AssertOk(EncodeEan8("9638507"))
+	t.Equal(ean8.text, "96385074")
+	let ean8Res = t.AssertOk(DecodeRgba(t.AssertOk(ToRgba1D(ean8, 3, 50, 14)), opts))
+	t.Equal(ean8Res.format, .Ean8)
+	t.Equal(ean8Res.text, "96385074")
+
+	let upca = t.AssertOk(EncodeUpcA("03600029145"))
+	t.Equal(upca.text, "036000291452")
+	let upcaRes = t.AssertOk(DecodeRgba(t.AssertOk(ToRgba1D(upca, 3, 50, 14)), opts))
+	t.Equal(upcaRes.format, .UpcA)
+	t.Equal(upcaRes.text, "036000291452")
+
+	let upce = t.AssertOk(EncodeUpcE("01234565"))
+	t.Equal(t.AssertOk(ExpandUpcE("01234565")), "012345000065")
+	let upceRes = t.AssertOk(DecodeRgba(t.AssertOk(ToRgba1D(upce, 3, 50, 14)), opts))
+	t.Equal(upceRes.format, .UpcE)
+	t.Equal(upceRes.text, "01234565")
+
+	let errUpcE = t.AssertErr(EncodeUpcE("01234560"))
+	t.Equal(errUpcE.kind, .Checksum)
+}
+
+// Test #8: Code 128 (A/B/C auto-switch) + GS1-128 forward & reverse scan.
+@Test
+fun TestCode128AndGs1Bidirectional(t: ^testing.Test) {
+	let opts = DecodeOptions.Default()
+	let mixed = "AB12345678cd"
+	let c128 = t.AssertOk(EncodeCode128(mixed))
+	let img = t.AssertOk(ToRgba1D(c128, 3, 50, 14))
+	let fwd = t.AssertOk(DecodeRgba(img, opts))
+	t.Equal(fwd.format, .Code128)
+	t.Equal(fwd.text, mixed)
+
+	// Reversed (180 deg / horizontally flipped scanline).
+	let revImg = FlipRgbaHorizontal(img)
+	let rev = t.AssertOk(DecodeRgba(revImg, opts))
+	t.Equal(rev.format, .Code128)
+	t.Equal(rev.text, mixed)
+
+	// GS1-128 with leading FNC1.
+	let gs1 = t.AssertOk(EncodeGs1_128("0109501101530003"))
+	let gs1Img = t.AssertOk(ToRgba1D(gs1, 3, 50, 14))
+	let gs1Res = t.AssertOk(DecodeRgba(gs1Img, opts))
+	t.Equal(gs1Res.format, .Gs1_128)
+	t.Equal(gs1Res.text, "0109501101530003")
+}
+
+// Test #9: Code 39 (Full ASCII), Code 93 (dual C/K Mod-47), Codabar round-trip.
+@Test
+fun TestCode39Code93Codabar(t: ^testing.Test) {
+	let opts = DecodeOptions.Default()
+
+	let c39 = t.AssertOk(EncodeCode39("Abc-123", false))
+	let c39Res = t.AssertOk(DecodeRgba(t.AssertOk(ToRgba1D(c39, 3, 50, 14)), opts))
+	t.Equal(c39Res.format, .Code39)
+	t.Equal(c39Res.text, "Abc-123")
+
+	let c93 = t.AssertOk(EncodeCode93("Lin93-Test"))
+	let c93Res = t.AssertOk(DecodeRgba(t.AssertOk(ToRgba1D(c93, 3, 50, 14)), opts))
+	t.Equal(c93Res.format, .Code93)
+	t.Equal(c93Res.text, "Lin93-Test")
+
+	let cb = t.AssertOk(EncodeCodabar("A1234-56B"))
+	let cbRes = t.AssertOk(DecodeRgba(t.AssertOk(ToRgba1D(cb, 3, 50, 14)), opts))
+	t.Equal(cbRes.format, .Codabar)
+	t.Equal(cbRes.text, "A1234-56B")
+
+	// Codabar without A-D start/stop must fail.
+	let badCb = t.AssertErr(EncodeCodabar("123456"))
+	t.Equal(badCb.kind, .InvalidInput)
+}
+
+// Test #10: ITF / ITF-14 round-trip + short-read non-whitelisted length rejection.
+@Test
+fun TestItfAndAllowedLengthsAntiShortRead(t: ^testing.Test) {
+	let opts = DecodeOptions.Default()
+	let itf14 = t.AssertOk(EncodeItf14("1001234567890"))
+	t.Equal(itf14.text.Len(), 14)
+	let itf14Res = t.AssertOk(DecodeRgba(t.AssertOk(ToRgba1D(itf14, 3, 50, 14)), opts))
+	t.Equal(itf14Res.format, .Itf14)
+	t.Equal(itf14Res.text, itf14.text)
+
+	// 4-digit ITF is NOT in default allowedLengths [6,8,10,12,14,16,20,24] -> must be rejected!
+	let shortItf = t.AssertOk(EncodeItf("1234"))
+	let shortImg = t.AssertOk(ToRgba1D(shortItf, 3, 50, 14))
+	let shortErr = t.AssertErr(DecodeRgba(shortImg, opts))
+	t.Equal(shortErr.kind, .NotFound)
+
+	// With explicit allowedLengths: [4], it decodes cleanly.
+	var customOpts = DecodeOptions.Default()
+	customOpts.itfAllowedLengths = [4]
+	let okShort = t.AssertOk(DecodeRgba(shortImg, customOpts))
+	t.Equal(okShort.format, .Itf)
+	t.Equal(okShort.text, "1234")
+}

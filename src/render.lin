@@ -1,0 +1,363 @@
+//! Safe SVG, ASCII, and RGBA8 renderers for 2D `BitMatrix` and 1D `LinearCode`.
+//! Strictly enforces `MAX_RENDER_DIM = 4096`, `MAX_RENDER_PIXELS = 16_777_216`, and `#RGB`/`#RRGGBB` colors.
+
+@NoGC
+fun IsHexDigit(b: U8) -> Bool {
+	b >= b'0' && b <= b'9' || b >= b'a' && b <= b'f' || b >= b'A' && b <= b'F'
+}
+
+@NoGC
+fun HexVal(b: U8) -> U8 {
+	if b >= b'0' && b <= b'9' { return b - b'0' }
+	if b >= b'a' && b <= b'f' { return b - b'a' + 10u8 }
+	b - b'A' + 10u8
+}
+
+struct ValidColor {
+	hex: String
+	r: U8
+	g: U8
+	b: U8
+}
+
+struct RenderSize {
+	width: I64
+	height: I64
+}
+
+/// Validates `#RGB` or `#RRGGBB` strictly (anti-XSS) and returns the normalized hex string.
+pub fun ValidateHexColor(color: String) -> String ! BarcodeError {
+	match ValidateHexColorFull(color) {
+		.Ok(vc) => .Ok(vc.hex)
+		.Err(e) => .Err(e)
+	}
+}
+
+fun ValidateHexColorFull(color: String) -> ValidColor ! BarcodeError {
+	let b = color.Bytes()
+	let n = b.Len()
+	if n != 4 && n != 7 || b[0] != b'#' {
+		return .Err(BarcodeError.InvalidInput("render: color must be strictly #RGB or #RRGGBB"))
+	}
+	var i: I64 = 1
+	for i < n {
+		if !IsHexDigit(b[i]) {
+			return .Err(BarcodeError.InvalidInput("render: color contains non-hex characters"))
+		}
+		i += 1
+	}
+	if n == 4 {
+		let r = HexVal(b[1]) << 4u8 | HexVal(b[1])
+		let g = HexVal(b[2]) << 4u8 | HexVal(b[2])
+		let bl = HexVal(b[3]) << 4u8 | HexVal(b[3])
+		return .Ok(ValidColor{
+			hex: color
+			r: r
+			g: g
+			b: bl
+		})
+	}
+	let r = HexVal(b[1]) << 4u8 | HexVal(b[2])
+	let g = HexVal(b[3]) << 4u8 | HexVal(b[4])
+	let bl = HexVal(b[5]) << 4u8 | HexVal(b[6])
+	.Ok(ValidColor{
+		hex: color
+		r: r
+		g: g
+		b: bl
+	})
+}
+
+/// Validates rendered pixel dimensions against `MAX_RENDER_DIM` and `MAX_RENDER_PIXELS`.
+fun ValidateRenderDims(wModules: I64, hModules: I64, scaleX: I64, scaleY: I64, quietZone: I64) -> RenderSize ! BarcodeError {
+	if scaleX <= 0 || scaleY <= 0 {
+		return .Err(BarcodeError.InvalidInput("render: scale must be positive"))
+	}
+	if quietZone < 0 || quietZone > MAX_RENDER_DIM {
+		return .Err(BarcodeError.InvalidInput("render: invalid quiet zone"))
+	}
+	if wModules <= 0 || hModules <= 0 {
+		return .Err(BarcodeError.InvalidInput("render: invalid module dimensions"))
+	}
+	let totalW = wModules + quietZone * 2
+	let totalH = hModules + quietZone * 2
+	if totalW > MAX_RENDER_DIM || totalH > MAX_RENDER_DIM {
+		return .Err(BarcodeError.LimitExceeded("render: output exceeds MAX_RENDER_DIM"))
+	}
+	if scaleX > MAX_RENDER_DIM / totalW || scaleY > MAX_RENDER_DIM / totalH {
+		return .Err(BarcodeError.LimitExceeded("render: scaled output exceeds MAX_RENDER_DIM"))
+	}
+	let pw = totalW * scaleX
+	let ph = totalH * scaleY
+	if pw > MAX_RENDER_PIXELS / ph {
+		return .Err(BarcodeError.LimitExceeded("render: output exceeds MAX_RENDER_PIXELS"))
+	}
+	.Ok(RenderSize{ width: pw; height: ph })
+}
+
+/// Renders a 2D `BitMatrix` (e.g. QR Code) as a crisp-edge SVG document.
+pub fun ToSvg(m: BitMatrix, scale: I64, quietZone: I64, fgHex: String, bgHex: String) -> String ! BarcodeError {
+	let sz = match ValidateRenderDims(m.width, m.height, scale, scale, quietZone) {
+		.Ok(v) => v
+		.Err(e) => return .Err(e)
+	}
+	let pw = sz.width
+	let ph = sz.height
+	let fg = match ValidateHexColor(fgHex) {
+		.Ok(v) => v
+		.Err(e) => return .Err(e)
+	}
+	let bg = match ValidateHexColor(bgHex) {
+		.Ok(v) => v
+		.Err(e) => return .Err(e)
+	}
+	let sb = StringBuilder.WithCapacity(512 + m.width * m.height * 16)
+	sb.Append("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"")
+	sb.AppendI64(pw)
+	sb.Append("\" height=\"")
+	sb.AppendI64(ph)
+	sb.Append("\" viewBox=\"0 0 ")
+	sb.AppendI64(pw)
+	sb.Append(" ")
+	sb.AppendI64(ph)
+	sb.Append("\" shape-rendering=\"crispEdges\">\n<rect width=\"100%\" height=\"100%\" fill=\"")
+	sb.Append(bg)
+	sb.Append("\"/>\n<path fill=\"")
+	sb.Append(fg)
+	sb.Append("\" d=\"")
+	var y: I64 = 0
+	for y < m.height {
+		var x: I64 = 0
+		for x < m.width {
+			if MatrixGet(m, x, y) {
+				let startX = x
+				for x < m.width && MatrixGet(m, x, y) {
+					x += 1
+				}
+				let rx = (startX + quietZone) * scale
+				let ry = (y + quietZone) * scale
+				let rw = (x - startX) * scale
+				sb.Append("M")
+				sb.AppendI64(rx)
+				sb.Append(" ")
+				sb.AppendI64(ry)
+				sb.Append("h")
+				sb.AppendI64(rw)
+				sb.Append("v")
+				sb.AppendI64(scale)
+				sb.Append("h-")
+				sb.AppendI64(rw)
+				sb.Append("z")
+			} else {
+				x += 1
+			}
+		}
+		y += 1
+	}
+	sb.Append("\"/>\n</svg>\n")
+	.Ok(sb.Build())
+}
+
+/// Renders a 2D `BitMatrix` as ASCII art (`##` for dark, `  ` for light).
+pub fun ToAscii(m: BitMatrix, quietZone: I64) -> String {
+	let totalW = m.width + quietZone * 2
+	let totalH = m.height + quietZone * 2
+	let sb = StringBuilder.WithCapacity(totalH * (totalW * 2 + 1))
+	var y: I64 = 0
+	for y < totalH {
+		var x: I64 = 0
+		for x < totalW {
+			let mx = x - quietZone
+			let my = y - quietZone
+			if mx >= 0 && my >= 0 && mx < m.width && my < m.height && MatrixGet(m, mx, my) {
+				sb.Append("##")
+			} else {
+				sb.Append("  ")
+			}
+			x += 1
+		}
+		sb.Append("\n")
+		y += 1
+	}
+	sb.Build()
+}
+
+/// Renders a 2D `BitMatrix` as an RGBA8 image buffer with black-on-white (or inverted) pixels.
+pub fun ToRgba(m: BitMatrix, scale: I64, quietZone: I64) -> RgbaImage ! BarcodeError {
+	let sz = match ValidateRenderDims(m.width, m.height, scale, scale, quietZone) {
+		.Ok(v) => v
+		.Err(e) => return .Err(e)
+	}
+	let pw = sz.width
+	let ph = sz.height
+	let stride = pw * 4
+	let pixels = NewZeroU8(stride * ph)
+	var i: I64 = 0
+	for i < pixels.Len() {
+		pixels[i] = 255u8
+		pixels[i + 1] = 255u8
+		pixels[i + 2] = 255u8
+		pixels[i + 3] = 255u8
+		i += 4
+	}
+	var my: I64 = 0
+	for my < m.height {
+		var mx: I64 = 0
+		for mx < m.width {
+			if MatrixGet(m, mx, my) {
+				let py0 = (my + quietZone) * scale
+				let px0 = (mx + quietZone) * scale
+				var dy: I64 = 0
+				for dy < scale {
+					let rowOff = (py0 + dy) * stride
+					var dx: I64 = 0
+					for dx < scale {
+						let p = rowOff + (px0 + dx) * 4
+						pixels[p] = 0u8
+						pixels[p + 1] = 0u8
+						pixels[p + 2] = 0u8
+						dx += 1
+					}
+					dy += 1
+				}
+			}
+			mx += 1
+		}
+		my += 1
+	}
+	.Ok(RgbaImage{
+		width: pw
+		height: ph
+		stride: stride
+		pixels: pixels
+	})
+}
+
+/// Renders a 1D `LinearCode` as a crisp-edge SVG document.
+pub fun ToSvg1D(code: LinearCode, moduleWidth: I64, height: I64, quietZone: I64, fgHex: String, bgHex: String) -> String ! BarcodeError {
+	let sz = match ValidateRenderDims(code.modules.Len(), height, moduleWidth, 1, quietZone) {
+		.Ok(v) => v
+		.Err(e) => return .Err(e)
+	}
+	let pw = sz.width
+	let ph = sz.height
+	let fg = match ValidateHexColor(fgHex) {
+		.Ok(v) => v
+		.Err(e) => return .Err(e)
+	}
+	let bg = match ValidateHexColor(bgHex) {
+		.Ok(v) => v
+		.Err(e) => return .Err(e)
+	}
+	let sb = StringBuilder.WithCapacity(512 + code.modules.Len() * 20)
+	sb.Append("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"")
+	sb.AppendI64(pw)
+	sb.Append("\" height=\"")
+	sb.AppendI64(ph)
+	sb.Append("\" viewBox=\"0 0 ")
+	sb.AppendI64(pw)
+	sb.Append(" ")
+	sb.AppendI64(ph)
+	sb.Append("\" shape-rendering=\"crispEdges\">\n<rect width=\"100%\" height=\"100%\" fill=\"")
+	sb.Append(bg)
+	sb.Append("\"/>\n<path fill=\"")
+	sb.Append(fg)
+	sb.Append("\" d=\"")
+	let barY = quietZone
+	let barH = height
+	var i: I64 = 0
+	for i < code.modules.Len() {
+		if code.modules[i] {
+			let start = i
+			for i < code.modules.Len() && code.modules[i] {
+				i += 1
+			}
+			let rx = (start + quietZone) * moduleWidth
+			let rw = (i - start) * moduleWidth
+			sb.Append("M")
+			sb.AppendI64(rx)
+			sb.Append(" ")
+			sb.AppendI64(barY)
+			sb.Append("h")
+			sb.AppendI64(rw)
+			sb.Append("v")
+			sb.AppendI64(barH)
+			sb.Append("h-")
+			sb.AppendI64(rw)
+			sb.Append("z")
+		} else {
+			i += 1
+		}
+	}
+	sb.Append("\"/>\n</svg>\n")
+	.Ok(sb.Build())
+}
+
+/// Renders a 1D `LinearCode` as a single ASCII strip (`|` for bar, ` ` for space).
+pub fun ToAscii1D(code: LinearCode, quietZone: I64) -> String {
+	let sb = StringBuilder.WithCapacity(code.modules.Len() + quietZone * 2)
+	var i: I64 = 0
+	for i < quietZone {
+		sb.Append(" ")
+		i += 1
+	}
+	i = 0
+	for i < code.modules.Len() {
+		sb.Append(if code.modules[i] { "|" } else { " " })
+		i += 1
+	}
+	i = 0
+	for i < quietZone {
+		sb.Append(" ")
+		i += 1
+	}
+	sb.Build()
+}
+
+/// Renders a 1D `LinearCode` as an RGBA8 image buffer with vertical quiet zone.
+pub fun ToRgba1D(code: LinearCode, moduleWidth: I64, height: I64, quietZone: I64) -> RgbaImage ! BarcodeError {
+	let sz = match ValidateRenderDims(code.modules.Len(), height, moduleWidth, 1, quietZone) {
+		.Ok(v) => v
+		.Err(e) => return .Err(e)
+	}
+	let pw = sz.width
+	let ph = sz.height
+	let stride = pw * 4
+	let pixels = NewZeroU8(stride * ph)
+	var i: I64 = 0
+	for i < pixels.Len() {
+		pixels[i] = 255u8
+		pixels[i + 1] = 255u8
+		pixels[i + 2] = 255u8
+		pixels[i + 3] = 255u8
+		i += 4
+	}
+	let yStart = quietZone
+	let yEnd = quietZone + height
+	var xMod: I64 = 0
+	for xMod < code.modules.Len() {
+		if code.modules[xMod] {
+			let px0 = (xMod + quietZone) * moduleWidth
+			var y = yStart
+			for y < yEnd {
+				let rowOff = y * stride
+				var dx: I64 = 0
+				for dx < moduleWidth {
+					let p = rowOff + (px0 + dx) * 4
+					pixels[p] = 0u8
+					pixels[p + 1] = 0u8
+					pixels[p + 2] = 0u8
+					dx += 1
+				}
+				y += 1
+			}
+		}
+		xMod += 1
+	}
+	.Ok(RgbaImage{
+		width: pw
+		height: ph
+		stride: stride
+		pixels: pixels
+	})
+}

@@ -1,0 +1,568 @@
+//! QR Code decoder: BCH format/version decoding, zig-zag codeword reader, RS block correction,
+//! segment decoding (Numeric/Alphanumeric/Byte/ECI/FNC1/Kanji), and `DecodeMultiQrFromBits`.
+
+import core.math
+
+struct BitReader {
+	data: Slice[U8]
+	byteOffset: I64
+	bitOffset: I64
+}
+
+def BitReader {
+	fun New(data: Slice[U8]) -> BitReader {
+		BitReader{ data: data; byteOffset: 0; bitOffset: 0 }
+	}
+
+	fun Available(self) -> I64 {
+		8 * (self.data.Len() - self.byteOffset) - self.bitOffset
+	}
+
+	fun ReadBits(var self, numBits: I64) -> I64 {
+		if numBits <= 0 || numBits > 32 || numBits > self.Available() { return -1 }
+		var result: I64 = 0
+		var rem = numBits
+		if self.bitOffset > 0 {
+			let bitsLeft = 8 - self.bitOffset
+			let toRead = if rem < bitsLeft { rem } else { bitsLeft }
+			let bitsNotRead = bitsLeft - toRead
+			let mask = 0xFF >> 8 - toRead << bitsNotRead
+			result = (self.data[self.byteOffset] as I64 & mask) >> bitsNotRead
+			rem -= toRead
+			self.bitOffset += toRead
+			if self.bitOffset == 8 {
+				self.bitOffset = 0
+				self.byteOffset += 1
+			}
+		}
+		for rem >= 8 {
+			result = result << 8 | self.data[self.byteOffset] as I64
+			self.byteOffset += 1
+			rem -= 8
+		}
+		if rem > 0 {
+			let bitsNotRead = 8 - rem
+			let mask = 0xFF >> bitsNotRead << bitsNotRead
+			result = result << rem | (self.data[self.byteOffset] as I64 & mask) >> bitsNotRead
+			self.bitOffset += rem
+		}
+		result
+	}
+}
+
+/// Builds a function-pattern mask grid (1 = function module, 0 = data/ECC module).
+fun BuildFunctionMask(version: I64) -> List[U8] {
+	let size = version * 4 + 17
+	var dummy = NewBitMatrix(size, size)
+	var isFunc = NewZeroU8(size * size)
+	DrawQrFunctionPatterns(var dummy, var isFunc, version)
+	isFunc
+}
+
+struct ParsedFormat {
+	level: QrEcLevel
+	mask: I64
+}
+
+struct DecodedSegments {
+	bytes: List[U8]
+	text: String
+	hasFnc1: Bool
+}
+
+/// Reads both redundant 15-bit format words from a sampled QR grid.
+fun ReadFormatInfo(grid: BitMatrix) -> ?ParsedFormat {
+	let dim = grid.width
+	var fmt1: U32 = 0u32
+	var i: I64 = 0
+	for i <= 5 {
+		if MatrixGet(grid, 8, i) {
+			fmt1 = fmt1 | 1u32 << i as U32
+		}
+		i += 1
+	}
+	if MatrixGet(grid, 8, 7) {
+		fmt1 = fmt1 | 1u32 << 6u32
+	}
+	if MatrixGet(grid, 8, 8) {
+		fmt1 = fmt1 | 1u32 << 7u32
+	}
+	if MatrixGet(grid, 7, 8) {
+		fmt1 = fmt1 | 1u32 << 8u32
+	}
+	i = 9
+	for i < 15 {
+		if MatrixGet(grid, 14 - i, 8) {
+			fmt1 = fmt1 | 1u32 << i as U32
+		}
+		i += 1
+	}
+
+	var fmt2: U32 = 0u32
+	i = 0
+	for i < 8 {
+		if MatrixGet(grid, dim - 1 - i, 8) {
+			fmt2 = fmt2 | 1u32 << i as U32
+		}
+		i += 1
+	}
+	i = 8
+	for i < 15 {
+		if MatrixGet(grid, 8, dim - 15 + i) {
+			fmt2 = fmt2 | 1u32 << i as U32
+		}
+		i += 1
+	}
+
+	match DecodeQrFormatBits(fmt1, fmt2) {
+		.Some(info) => .Some(ParsedFormat{ level: QrLevelFromFormatBits(info.ecBits); mask: info.mask })
+		.None => .None
+	}
+}
+
+/// Determines QR version from grid dimension and (for V >= 7) BCH(18,6) version info.
+fun ReadVersion(grid: BitMatrix) -> ?I64 {
+	let dim = grid.width
+	let prov = (dim - 17) / 4
+	if prov < 1 || prov > 40 { return .None }
+	if prov <= 6 { return .Some(prov) }
+	var v1: U32 = 0u32
+	var v2: U32 = 0u32
+	var bit: I64 = 0
+	for bit < 18 {
+		let x = dim - 11 + bit % 3
+		let y = bit / 3
+		if MatrixGet(grid, x, y) {
+			v1 = v1 | 1u32 << bit as U32
+		}
+		if MatrixGet(grid, y, x) {
+			v2 = v2 | 1u32 << bit as U32
+		}
+		bit += 1
+	}
+	match DecodeQrVersionBits(v1) {
+		.Some(v) => if v == prov { return .Some(prov) }
+		.None => {}
+	}
+	match DecodeQrVersionBits(v2) {
+		.Some(v) => if v == prov { return .Some(prov) }
+		.None => {}
+	}
+	.Some(prov)
+}
+
+/// Extracts raw interleaved codewords from `grid` after unmasking with `mask`.
+fun ReadCodewords(grid: BitMatrix, version: I64, mask: I64) -> List[U8] {
+	let size = grid.width
+	let isFunc = BuildFunctionMask(version)
+	let total = QrTotalCodewords(version)
+	let result = List[U8].WithCapacity(total)
+	var curByte: U8 = 0u8
+	var bitsRead: I64 = 0
+	var right = size - 1
+	for right >= 1 {
+		if right == 6 {
+			right = 5
+		}
+		var vert: I64 = 0
+		for vert < size {
+			var j: I64 = 0
+			for j < 2 {
+				let x = right - j
+				let upward = right + 1 & 2 == 0
+				let y = if upward { size - 1 - vert } else { vert }
+				if isFunc[y * size + x] == 0u8 && result.Len() < total {
+					var bit = MatrixGet(grid, x, y)
+					if QrMaskBit(mask, x, y) {
+						bit = !bit
+					}
+					curByte = curByte << 1u8 | (if bit { 1u8 } else { 0u8 })
+					bitsRead += 1
+					if bitsRead == 8 {
+						result.Push(curByte)
+						curByte = 0u8
+						bitsRead = 0
+					}
+				}
+				j += 1
+			}
+			vert += 1
+		}
+		right -= 2
+	}
+	result
+}
+
+/// Deinterleaves raw codewords into EC blocks, applies RS error correction, and returns data bytes.
+fun DeinterleaveAndCorrect(raw: Slice[U8], version: I64, level: QrEcLevel) -> List[U8] ! BarcodeError {
+	let levelIdx = QrLevelIndex(level)
+	let numBlocks = QrEcBlockCount(version, levelIdx)
+	let eccLen = QrEcCodewordsPerBlock(version, levelIdx)
+	let totalCode = QrTotalCodewords(version)
+	if raw.Len() < totalCode {
+		return .Err(BarcodeError.Format("qr: insufficient codewords extracted"))
+	}
+	let numShortBlocks = numBlocks - totalCode % numBlocks
+	let shortBlockLen = totalCode / numBlocks
+	let shortDataLen = shortBlockLen - eccLen
+
+	let blocks: List[List[U8]] = []
+	var b: I64 = 0
+	for b < numBlocks {
+		let len = if b < numShortBlocks { shortBlockLen } else { shortBlockLen + 1 }
+		blocks.Push(NewZeroU8(len))
+		b += 1
+	}
+
+	var idx: I64 = 0
+	var col: I64 = 0
+	for col < shortDataLen {
+		b = 0
+		for b < numBlocks {
+			blocks[b][col] = raw[idx]
+			idx += 1
+			b += 1
+		}
+		col += 1
+	}
+	b = numShortBlocks
+	for b < numBlocks {
+		blocks[b][shortDataLen] = raw[idx]
+		idx += 1
+		b += 1
+	}
+	col = 0
+	for col < eccLen {
+		b = 0
+		for b < numBlocks {
+			let dataLen = if b < numShortBlocks { shortDataLen } else { shortDataLen + 1 }
+			blocks[b][dataLen + col] = raw[idx]
+			idx += 1
+			b += 1
+		}
+		col += 1
+	}
+
+	let dataOut = List[U8].WithCapacity(QrDataCodewords(version, levelIdx))
+	b = 0
+	for b < numBlocks {
+		var blk = blocks[b]
+		match RsDecode(var blk, eccLen) {
+			.Ok(_) => {}
+			.Err(e) => return .Err(e)
+		}
+		let dataLen = if b < numShortBlocks { shortDataLen } else { shortDataLen + 1 }
+		var i: I64 = 0
+		for i < dataLen {
+			dataOut.Push(blk[i])
+			i += 1
+		}
+		b += 1
+	}
+	.Ok(dataOut)
+}
+
+/// Decodes QR data codewords into raw payload bytes and UTF-8 text (Numeric/Alnum/Byte/ECI/FNC1/Kanji).
+fun DecodeQrSegments(data: Slice[U8], version: I64) -> DecodedSegments ! BarcodeError {
+	var br = BitReader.New(data)
+	let out: List[U8] = []
+	var hasFnc1 = false
+	var tier: I64 = 0
+	if version >= 10 && version <= 26 {
+		tier = 1
+	} else if version >= 27 {
+		tier = 2
+	}
+
+	for br.Available() >= 4 {
+		let mode = br.ReadBits(4)
+		if mode == 0 { // Terminator
+			break
+		}
+		if mode == 5 || mode == 9 {
+			hasFnc1 = true
+		} else if mode == 7 {
+			// ECI assignment value (skip 8/16/24-bit encoding).
+			let b1 = br.ReadBits(8)
+			if b1 < 0 { return .Err(BarcodeError.Format("qr: truncated ECI")) }
+			if b1 & 0x80 == 0 {
+				// 1-byte ECI
+			} else if b1 & 0xC0 == 0x80 {
+				if br.ReadBits(8) < 0 { return .Err(BarcodeError.Format("qr: truncated ECI")) }
+			} else if b1 & 0xE0 == 0xC0 {
+				if br.ReadBits(16) < 0 { return .Err(BarcodeError.Format("qr: truncated ECI")) }
+			} else {
+				return .Err(BarcodeError.Format("qr: invalid ECI header"))
+			}
+		} else if mode == 3 {
+			// Structured append: skip 16 bits.
+			if br.ReadBits(16) < 0 {
+				return .Err(BarcodeError.Format("qr: truncated structured append"))
+			}
+		} else if mode == 1 {
+			// Numeric.
+			let ccBits = if tier == 0 {
+				10
+			} else if tier == 1 {
+				12
+			} else {
+				14
+			}
+			var count = br.ReadBits(ccBits)
+			if count < 0 { return .Err(BarcodeError.Format("qr: truncated numeric count")) }
+			for count >= 3 {
+				let v = br.ReadBits(10)
+				if v < 0 || v >= 1000 {
+					return .Err(BarcodeError.Format("qr: invalid numeric triple"))
+				}
+				out.Push((v / 100) as U8 + b'0')
+				out.Push((v / 10 % 10) as U8 + b'0')
+				out.Push((v % 10) as U8 + b'0')
+				count -= 3
+			}
+			if count == 2 {
+				let v = br.ReadBits(7)
+				if v < 0 || v >= 100 {
+					return .Err(BarcodeError.Format("qr: invalid numeric pair"))
+				}
+				out.Push((v / 10) as U8 + b'0')
+				out.Push((v % 10) as U8 + b'0')
+			} else if count == 1 {
+				let v = br.ReadBits(4)
+				if v < 0 || v >= 10 {
+					return .Err(BarcodeError.Format("qr: invalid numeric digit"))
+				}
+				out.Push(v as U8 + b'0')
+			}
+		} else if mode == 2 {
+			// Alphanumeric.
+			let ccBits = if tier == 0 {
+				9
+			} else if tier == 1 {
+				11
+			} else {
+				13
+			}
+			var count = br.ReadBits(ccBits)
+			if count < 0 {
+				return .Err(BarcodeError.Format("qr: truncated alphanumeric count"))
+			}
+			for count >= 2 {
+				let v = br.ReadBits(11)
+				if v < 0 || v >= 2025 {
+					return .Err(BarcodeError.Format("qr: invalid alphanumeric pair"))
+				}
+				out.Push(QR_ALNUM_CHARSET[v / 45])
+				out.Push(QR_ALNUM_CHARSET[v % 45])
+				count -= 2
+			}
+			if count == 1 {
+				let v = br.ReadBits(6)
+				if v < 0 || v >= 45 {
+					return .Err(BarcodeError.Format("qr: invalid alphanumeric char"))
+				}
+				out.Push(QR_ALNUM_CHARSET[v])
+			}
+		} else if mode == 4 {
+			// Byte.
+			let ccBits = if tier == 0 { 8 } else { 16 }
+			let count = br.ReadBits(ccBits)
+			if count < 0 { return .Err(BarcodeError.Format("qr: truncated byte count")) }
+			var i: I64 = 0
+			for i < count {
+				let v = br.ReadBits(8)
+				if v < 0 { return .Err(BarcodeError.Format("qr: truncated byte payload")) }
+				out.Push(v as U8)
+				i += 1
+			}
+		} else if mode == 8 {
+			// Kanji: pass through raw 2-byte Shift-JIS bytes.
+			let ccBits = if tier == 0 {
+				8
+			} else if tier == 1 {
+				10
+			} else {
+				12
+			}
+			let count = br.ReadBits(ccBits)
+			if count < 0 { return .Err(BarcodeError.Format("qr: truncated kanji count")) }
+			var i: I64 = 0
+			for i < count {
+				let v = br.ReadBits(13)
+				if v < 0 { return .Err(BarcodeError.Format("qr: truncated kanji value")) }
+				let assembled = v / 0xC0 << 8 | v % 0xC0
+				let sjis = if assembled < 0x1F00 { assembled + 0x8140 } else { assembled + 0xC140 }
+				out.Push((sjis >> 8 & 0xFF) as U8)
+				out.Push((sjis & 0xFF) as U8)
+				i += 1
+			}
+		} else {
+			return .Err(BarcodeError.Format("qr: unsupported mode indicator"))
+		}
+	}
+	let text = String.FromBytes(out.AsSlice())
+	.Ok(DecodedSegments{ bytes: out; text: text; hasFnc1: hasFnc1 })
+}
+
+/// Decodes a canonical (already module-aligned) QR `BitMatrix` directly.
+pub fun DecodeQrMatrix(grid: BitMatrix, points: List[Point], parsePayload: Bool) -> ScanResult ! BarcodeError {
+	if grid.width != grid.height || grid.width < 21 || grid.width > 177 || (grid.width - 17) % 4 != 0 {
+		return .Err(BarcodeError.Format("qr: invalid matrix dimensions"))
+	}
+	let fmtInfo = match ReadFormatInfo(grid) {
+		.Some(v) => v
+		.None => return .Err(BarcodeError.Format("qr: failed to decode BCH format info"))
+	}
+	let level = fmtInfo.level
+	let mask = fmtInfo.mask
+	let version = match ReadVersion(grid) {
+		.Some(v) => v
+		.None => return .Err(BarcodeError.Format("qr: failed to decode version info"))
+	}
+	let raw = ReadCodewords(grid, version, mask)
+	let dataBytes = match DeinterleaveAndCorrect(raw.AsSlice(), version, level) {
+		.Ok(d) => d
+		.Err(e) => return .Err(e)
+	}
+	let segs = match DecodeQrSegments(dataBytes.AsSlice(), version) {
+		.Ok(v) => v
+		.Err(e) => return .Err(e)
+	}
+	let parsed: ?ParsedPayload = if parsePayload { ParsePayload(segs.text) } else { .None }
+	.Ok(ScanResult{
+		format: .QrCode
+		text: segs.text
+		rawBytes: segs.bytes
+		ecLevel: level.ToString()
+		points: points
+		parsed: parsed
+	})
+}
+
+fun ResultsOverlap(a: ScanResult, b: ScanResult) -> Bool {
+	if a.points.Len() == 0 || b.points.Len() == 0 { return a.text == b.text }
+	var acx: F64 = 0.0
+	var acy: F64 = 0.0
+	var i: I64 = 0
+	for i < a.points.Len() {
+		acx += a.points[i].x as F64
+		acy += a.points[i].y as F64
+		i += 1
+	}
+	acx /= a.points.Len() as F64
+	acy /= a.points.Len() as F64
+
+	var bcx: F64 = 0.0
+	var bcy: F64 = 0.0
+	i = 0
+	for i < b.points.Len() {
+		bcx += b.points[i].x as F64
+		bcy += b.points[i].y as F64
+		i += 1
+	}
+	bcx /= b.points.Len() as F64
+	bcy /= b.points.Len() as F64
+
+	let dx = acx - bcx
+	let dy = acy - bcy
+	dx * dx + dy * dy < 400.0 && a.text == b.text
+}
+
+/// Finds and decodes all QR Codes in a binarized `BitMatrix`.
+pub fun DecodeMultiQrFromBits(m: BitMatrix, opts: DecodeOptions, maxOut: I64) -> List[ScanResult] {
+	let results: List[ScanResult] = []
+	let finders = FindFinderPatterns(m, opts.tryHarder)
+	let nf = finders.Len()
+	if nf < 3 { return results }
+
+	// Try triplets of similar module pitch.
+	var i: I64 = 0
+	for i < nf && results.Len() < maxOut {
+		var j = i + 1
+		for j < nf && results.Len() < maxOut {
+			let pijRatio = if finders[i].moduleSize > finders[j].moduleSize { finders[i].moduleSize / finders[j].moduleSize } else { finders[j].moduleSize / finders[i].moduleSize }
+			if pijRatio <= 2.2 {
+				var k = j + 1
+				for k < nf && results.Len() < maxOut {
+					let maxMs = math.Max(finders[i].moduleSize, math.Max(finders[j].moduleSize, finders[k].moduleSize))
+					let minMs = math.Min(finders[i].moduleSize, math.Min(finders[j].moduleSize, finders[k].moduleSize))
+					if minMs > 0.4 && maxMs / minMs <= 2.2 {
+						let trip = OrderFinderTriplet(finders[i], finders[j], finders[k])
+						let tl = trip.tl
+						let tr = trip.tr
+						let bl = trip.bl
+						let dim = EstimateQrDimension(tl, tr, bl)
+						if dim >= 21 && dim <= 177 {
+							let corners = ComputeQrCorners(tl, tr, bl, dim)
+							let quad = QrQuad{
+								tl: tl
+								tr: tr
+								bl: bl
+								brCorner: corners[2]
+								tlCorner: corners[0]
+								trCorner: corners[1]
+								blCorner: corners[3]
+								dimension: dim
+							}
+							var decoded = false
+							// Try estimated dimension and neighboring ±4 dimensions for slight tilt.
+							var delta: I64 = 0
+							var step: I64 = 0
+							for step < 3 && !decoded {
+								delta = if step == 0 {
+									0
+								} else if step == 1 {
+									-4
+								} else {
+									4
+								}
+								let tryDim = dim + delta
+								if tryDim >= 21 && tryDim <= 177 {
+									let tryQuad = QrQuad{
+										tl: tl
+										tr: tr
+										bl: bl
+										brCorner: quad.brCorner
+										tlCorner: quad.tlCorner
+										trCorner: quad.trCorner
+										blCorner: quad.blCorner
+										dimension: tryDim
+									}
+									match SampleQrGrid(m, tryQuad) {
+										.Some(grid) => {
+											let tryCorners = ComputeQrCorners(tl, tr, bl, tryDim)
+											match DecodeQrMatrix(grid, tryCorners, opts.parsePayload) {
+												.Ok(res) => {
+													var dup = false
+													var r: I64 = 0
+													for r < results.Len() {
+														if ResultsOverlap(results[r], res) {
+															dup = true
+															break
+														}
+														r += 1
+													}
+													if !dup {
+														results.Push(res)
+													}
+													decoded = true
+												}
+												.Err(_) => {}
+											}
+										}
+										.None => {}
+									}
+								}
+								step += 1
+							}
+						}
+					}
+					k += 1
+				}
+			}
+			j += 1
+		}
+		i += 1
+	}
+	results
+}

@@ -1,0 +1,198 @@
+# Lin Programming Language — LLM Reference (lin 0.21.0)
+
+> Auto-generated directly from the compiler's embedded prelude SSOT and source ASTs (`lin doc --format llms`).
+
+## Syntax & Anti-Hallucination Quick Reference
+- **Declarations**: `fun Name(a: I64, b: String) -> I64 { ... }`, `let x = 1` (immutable), `var y = 2` (mutable), `const N = 10`. Visibility: `pub`, `internal`, or private by default. No `fn`, `mut`, `:=`, or mandatory semicolons.
+- **Methods & Traits**: `def Point { pub fun Len(self) -> F64 { ... }; pub fun Move(var self, dx: F64) { ... } }` and `def Point: ToString { ... }` (use `def`, NOT `impl`).
+- **Types & Generics**: `I8/I16/I32/I64/I128/ISize`, `U8/U16/U32/U64/U128/USize`, `F16/F32/F64`, `Bool`, `Char`, `String`, `Unit` (`F16`/`I128`/`U128` are non-FFI-safe across `@Extern`/`@Export`). Generics use brackets: `List[T]`, `Map[K, V]`, `Set[T]`, `?T` (`Option[T]`), `T ! E` (`Result[T, E]`), `^T` (heap ref), `*T` (unsafe raw ptr).
+- **Literals & Strings**: list `[1, 2]`, map `["k": 1]`, empty map `[:]`, struct `Point{ x: 1; y: 2 }` (separate inline fields with `;` or newlines, NOT `,`), byte literal `b'a'`, string interpolation `"hi ${name}"`, multiline indent-stripped `"""..."""` (content begins on next line), and raw strings `#"no "escape""#` / `#"""..."""#`.
+- **Control Flow**: `if cond { ... } else { ... }`, `if let .Some(v) = opt { ... }`, `for x in xs { ... }`, `for cond { ... }` (NO `while` keyword), `match v { .Ok(x) => x; .Err(e) => ... }`, `defer { ... }`.
+- **Error Handling**: `Result[T, E]` is written `T ! E` with `.Ok(v)` / `.Err(e)`. Propagate errors with prefix `try expr` (NOT postfix `?`). Coalesce `?T` with `opt ?? fallback`.
+- **Concurrency**: `let tk = spawn { ... }; tk.Join()`, `Channel[T].New(cap)` (`ch <- v`, `<-ch`), `Mutex[T].New(init)` (`.With[R]((st) => ...)` / `.Get()` / `.Set(v)`).
+- **Attributes & Testing**: `@Test fun TestFoo(t: ^testing.Test)`, `@Bench fun BenchFoo(b: ^testing.Bench)`, `@Derive(.Ord, .ToString)`, `@When(BuildTarget.OS == .Windows)`, `@file:When(...)`, `@Embed("file")`, `@Extern("sym", abi: "c")`.
+- **Machine-Readable CLI**: `lin check --format json`, `lin build --format json`, `lin test --format json`, `lin inspect --format json`, `lin targets --format json`, `lin doc --format llms`, `lin mcp`.
+
+## Module `src`
+High-level public entrypoints for `lin-community/barcode`.
+- `pub const VERSION: String` — Package version constant synchronized with `lin.toml`.
+- `pub fun Encode1D(format: BarcodeFormat, input: String) -> Result[LinearCode,BarcodeError]` — Encodes a 1D barcode using the requested Phase 1 linear `BarcodeFormat`.
+- `pub fun DecodeMulti1DFromBits(m: BitMatrix, opts: DecodeOptions, maxOut: I64) -> List[ScanResult]` — Scans horizontal rows of `m` with bidirectional (forward + reverse) decoding and multi-row voting.
+- `pub fun DecodeMultiBits(bits: BitMatrix, opts: DecodeOptions) -> Result[List[ScanResult],BarcodeError]` — Decodes multiple barcodes (QR and/or 1D) from a binarized `BitMatrix`.
+- `pub fun DecodeMultiLuma(img: LumaImage, opts: DecodeOptions) -> Result[List[ScanResult],BarcodeError]` — Decodes multiple barcodes from a raw 8-bit grayscale `LumaImage` (zero-copy friendly for YUV Y-planes).
+- `pub fun DecodeLuma(img: LumaImage, opts: DecodeOptions) -> Result[ScanResult,BarcodeError]` — Decodes the first barcode found in a raw 8-bit grayscale `LumaImage`.
+- `pub fun DecodeMultiRgba(img: RgbaImage, opts: DecodeOptions) -> Result[List[ScanResult],BarcodeError]` — Decodes multiple barcodes from an RGBA8 image buffer.
+- `pub fun DecodeRgba(img: RgbaImage, opts: DecodeOptions) -> Result[ScanResult,BarcodeError]` — Decodes the first barcode found in an RGBA8 image buffer.
+- `pub fun RgbaToLuma(rgba: Slice[U8], width: I64, height: I64, stride: I64) -> Result[List[U8],BarcodeError]` — Converts an RGBA8 image slice into a tightly packed `width * height` 8-bit grayscale buffer.
+- `pub fun RgbaToLumaInto(rgba: Slice[U8], width: I64, height: I64, stride: I64, var dst: List[U8]) -> Result[Unit,BarcodeError]` — Converts an RGBA8 image slice directly into a caller-provided grayscale buffer (reused when sized).
+- `pub fun HybridBinarizer(img: LumaImage) -> Result[BitMatrix,BarcodeError]` — Applies ZXing's 8x8 block adaptive `HybridBinarizer` with 5x5 neighborhood black-point smoothing.
+- `pub fun InvertBitMatrix(m: BitMatrix) -> BitMatrix` — Returns an inverted copy of `m` (dark <-> light) for scanning light-on-dark symbols.
+- `pub fun RotateBitMatrix90(m: BitMatrix) -> BitMatrix` — Returns a 90-degree clockwise rotated copy of `m`.
+- `pub fun EncodeCode128Internal(input: String, gs1: Bool) -> Result[LinearCode,BarcodeError]` — Encodes `input` as Code 128 (or GS1-128 when `gs1 == true`, prepending FNC1).
+- `pub fun EncodeCode128(input: String) -> Result[LinearCode,BarcodeError]` — Encodes a Code 128 barcode with automatic A/B/C optimal set switching.
+- `pub fun EncodeGs1_128(input: String) -> Result[LinearCode,BarcodeError]` — Encodes a GS1-128 barcode (Code 128 with leading FNC1 indicator; use `\x1D` for inner FNC1).
+- `pub fun DecodeCode128Row(runs: Slice[I32], starts: Slice[I32], y: I64, imgWidth: I64, reversed: Bool, opts: DecodeOptions) -> Option[ScanResult]` — Attempts to decode a Code 128 or GS1-128 barcode from a single row run array.
+- `pub fun IndexInSlice(tbl: Slice[U8], b: U8) -> I64`
+- `pub fun MatchSymbol(runs: Slice[I32], off: I64, table: Slice[U8], count: I64, width: I64, maxAvg: F64) -> I64`
+- `pub fun EncodeCode39(input: String, withMod43: Bool) -> Result[LinearCode,BarcodeError]` — Encodes a Code 39 barcode (supports Full ASCII and optional Mod-43 check digit).
+- `pub fun EncodeCode93(input: String) -> Result[LinearCode,BarcodeError]` — Encodes a Code 93 barcode (Full ASCII + dual Mod-47 `C` and `K` check digits).
+- `pub fun DecodeCode39Row(runs: Slice[I32], starts: Slice[I32], y: I64, imgWidth: I64, reversed: Bool, opts: DecodeOptions) -> Option[ScanResult]` — Attempts to decode a Code 39 barcode from a single row run array.
+- `pub fun DecodeCode93Row(runs: Slice[I32], starts: Slice[I32], y: I64, imgWidth: I64, reversed: Bool, opts: DecodeOptions) -> Option[ScanResult]` — Attempts to decode a Code 93 barcode (verifying both C and K Mod-47 check digits) from a row.
+- `pub fun AppendModules(var modules: List[Bool], count: I64, dark: Bool)` — Appends `count` copies of `dark` to `modules`.
+- `pub fun AppendPattern(var modules: List[Bool], widths: Slice[U8], startDark: Bool)` — Encodes alternating bar/space run lengths (starting with `startDark`) into `modules`.
+- `pub fun ExtractRowRuns(m: BitMatrix, y: I64, var runs: List[I32], var starts: List[I32])` — Extracts alternating light/dark run lengths from row `y` of `m`.
+- `pub fun BuildReversedRuns(runs: Slice[I32], starts: Slice[I32], width: I64, var revRuns: List[I32], var revStarts: List[I32])` — Reverses `runs` (and adjusts `starts` logically) in-place while preserving the
+- `pub fun PatternDistance(runs: Slice[I32], off: I64, pattern: Slice[U8], patLen: I64, maxAvgVar: F64, maxIndVar: F64) -> F64` — Computes ZXing-style normalized variance between `runs[off..off+patLen]` and `pattern`.
+- `pub fun SumRuns(runs: Slice[I32], off: I64, count: I64) -> I64` — Returns total pixel width of `runs[off..off+count]`.
+- `pub fun MakeLinearResult(format: BarcodeFormat, text: String, y: I64, x0: I64, x1: I64, reversed: Bool, imgWidth: I64, parsePayload: Bool) -> ScanResult` — Computes `ScanResult` for a decoded 1D symbol with endpoint coordinates.
+- `pub fun IsDuplicate1D(existing: List[ScanResult], cand: ScanResult) -> Bool` — Checks whether a candidate 1D scan result duplicates an already accepted result at a similar vertical span.
+- `pub struct VoteEntry { pub format: BarcodeFormat pub text: String pub count: I64 pub ySum: I64 pub x0Min: I64 pub x1Max: I64 }` — Candidate collected during multi-row voting.
+- `pub fun RecordVote(var votes: List[VoteEntry], res: ScanResult)` — Records a decoded 1D row hit into the voting table.
+- `pub fun ComputeMod10CheckDigit(digits: Slice[U8]) -> I64` — Computes the standard GS1 Modulo-10 check digit for a numeric digit string (without check digit).
+- `pub fun VerifyMod10(digits: Slice[U8]) -> Bool` — Validates that `digits` contains only ASCII `'0'..'9'` and satisfies GS1 Mod-10 checksum.
+- `pub fun ExpandUpcE(upce: String) -> Result[String,BarcodeError]` — Expands an 8-digit UPC-E string (`NddddddC`) into its 12-digit UPC-A equivalent.
+- `pub fun EncodeEan13(input: String) -> Result[LinearCode,BarcodeError]` — Encodes an EAN-13 barcode (12 digits auto-computes check digit; 13 digits validates it).
+- `pub fun EncodeEan8(input: String) -> Result[LinearCode,BarcodeError]` — Encodes an EAN-8 barcode (7 digits auto-computes check digit; 8 digits validates it).
+- `pub fun EncodeUpcA(input: String) -> Result[LinearCode,BarcodeError]` — Encodes a UPC-A barcode (11 digits auto-computes check digit; 12 digits validates it).
+- `pub fun EncodeUpcE(input: String) -> Result[LinearCode,BarcodeError]` — Encodes an 8-digit UPC-E barcode (`NddddddC`) with number system 0 or 1.
+- `pub fun DecodeEanUpcRow(runs: Slice[I32], starts: Slice[I32], y: I64, imgWidth: I64, reversed: Bool, opts: DecodeOptions) -> Option[ScanResult]` — Attempts to decode an EAN-13, UPC-A, EAN-8, or UPC-E symbol from a single row run array.
+- `pub fun EncodeItf(input: String) -> Result[LinearCode,BarcodeError]` — Encodes an Interleaved 2-of-5 (`Itf`) barcode (even number of digits).
+- `pub fun EncodeItf14(input: String) -> Result[LinearCode,BarcodeError]` — Encodes an ITF-14 barcode (13 digits auto-computes check digit; 14 digits validates it).
+- `pub fun EncodeCodabar(input: String) -> Result[LinearCode,BarcodeError]` — Encodes a Codabar barcode with explicit A/B/C/D start and stop characters.
+- `pub fun DecodeItfRow(runs: Slice[I32], starts: Slice[I32], y: I64, imgWidth: I64, reversed: Bool, opts: DecodeOptions) -> Option[ScanResult]` — Attempts to decode an ITF or ITF-14 barcode enforcing `opts.itfAllowedLengths`.
+- `pub fun DecodeCodabarRow(runs: Slice[I32], starts: Slice[I32], y: I64, imgWidth: I64, reversed: Bool, opts: DecodeOptions) -> Option[ScanResult]` — Attempts to decode a Codabar barcode (enforcing A/B/C/D start/stop symbols) from a row.
+- `pub fun EscapeWifiField(value: String) -> String` — Escapes `\`, `;`, `,`, `:`, and `"` for WiFi / MeCard fields.
+- `pub fun EncodeWifi(auth: String, ssid: String, password: String, hidden: Bool) -> Result[String,BarcodeError]` — Encodes a safe `WIFI:T:<auth>;S:<ssid>;P:<pass>;H:<hidden>;;` string, rejecting control characters.
+- `pub fun ParseWifi(text: String) -> Result[WifiPayload,BarcodeError]` — Parses a `WIFI:...;;` payload with full backslash unescaping.
+- `pub fun Crc16Ccitt(data: Slice[U8]) -> U16` — Computes CRC16-CCITT (poly `0x1021`, init `0xFFFF`) used by EMVCo payment QR codes.
+- `pub fun FormatCrc16Hex(crc: U16) -> String` — Formats a 16-bit CRC as 4 uppercase hex characters.
+- `pub fun EncodeEmvCo(fields: List[EmvTlv]) -> Result[String,BarcodeError]` — Encodes an EMVCo TLV string and appends tag `63` with computed CRC16-CCITT.
+- `pub fun ParseEmvCo(text: String) -> Result[EmvCoPayload,BarcodeError]` — Parses an EMVCo Merchant-Presented QR TLV payload and strictly verifies CRC16-CCITT (tag `63`).
+- `pub fun IsValidBase32(s: String) -> Bool` — Validates RFC 4648 Base32 secret (ignoring optional `=` padding).
+- `pub fun ParseOtpAuth(text: String) -> Result[OtpAuthPayload,BarcodeError]` — Parses an `otpauth://totp|hotp/<label>?secret=...&issuer=...` URI, validating Base32 secret.
+- `pub fun EncodeOtpAuth(p: OtpAuthPayload) -> Result[String,BarcodeError]` — Encodes an `otpauth://` provisioning URI after validating the Base32 secret.
+- `pub fun ParsePayload(text: String) -> Option[ParsedPayload]` — Dispatches decoded text to the matching business payload parser (returns `.None` for plain text).
+- `pub fun ParseVCard(text: String) -> Result[ContactPayload,BarcodeError]` — Parses a vCard (`BEGIN:VCARD...END:VCARD`) payload.
+- `pub fun ParseMeCard(text: String) -> Result[ContactPayload,BarcodeError]` — Parses a MeCard (`MECARD:N:...;;`) payload.
+- `pub fun ParseGs1Ai(text: String) -> Result[Gs1AiPayload,BarcodeError]` — Parses GS1 Application Identifiers from either parenthesized `(01)...(10)...` or raw FNC1/`\x1D` format.
+- `pub fun DecodeQrMatrix(grid: BitMatrix, points: List[Point], parsePayload: Bool) -> Result[ScanResult,BarcodeError]` — Decodes a canonical (already module-aligned) QR `BitMatrix` directly.
+- `pub fun DecodeMultiQrFromBits(m: BitMatrix, opts: DecodeOptions, maxOut: I64) -> List[ScanResult]` — Finds and decodes all QR Codes in a binarized `BitMatrix`.
+- `pub struct FinderPattern { pub x: F64 pub y: F64 pub moduleSize: F64 pub count: I64 }` — Detected finder pattern center and estimated module pitch in pixels.
+- `pub struct QrQuad { pub tl: FinderPattern pub tr: FinderPattern pub bl: FinderPattern pub brCorner: Point pub tlCorner: Point pub trCorner: Point pub blCorner: Point pub dimension: I64 }` — Ordered QR detection geometry (top-left, top-right, bottom-left, optional bottom-right / alignment).
+- `pub fun FindFinderPatterns(m: BitMatrix, tryHarder: Bool) -> List[FinderPattern]` — Scans `m` for QR 1:1:3:1:1 finder pattern candidates.
+- `pub struct FinderTriplet { pub tl: FinderPattern pub tr: FinderPattern pub bl: FinderPattern }` — Ordered finder triplet `(topLeft, topRight, bottomLeft)`.
+- `pub fun OrderFinderTriplet(p0: FinderPattern, p1: FinderPattern, p2: FinderPattern) -> FinderTriplet` — Orders 3 finder patterns into `FinderTriplet{ tl, tr, bl }` using hypotenuse & cross product.
+- `pub fun FindAlignmentNear(m: BitMatrix, estX: F64, estY: F64, modSize: F64, searchRadius: I64) -> Option[Point]` — Searches for a 1:1:1 dark-light-dark alignment pattern near `(estX, estY)`.
+- `pub fun EstimateQrDimension(tl: FinderPattern, tr: FinderPattern, bl: FinderPattern) -> I64` — Estimates QR symbol dimension (`21 + 4*(v-1)`) from 3 ordered finder patterns.
+- `pub fun SampleQrGrid(src: BitMatrix, quad: QrQuad) -> Option[BitMatrix]` — Samples a `dimension x dimension` QR bit grid from `src` using perspective homography.
+- `pub fun ComputeQrCorners(tl: FinderPattern, tr: FinderPattern, bl: FinderPattern, dim: I64) -> List[Point]` — Computes the 4 outer corner `Point`s of a QR symbol given its ordered finder triplet.
+- `pub fun EncodeQrBytesWithOptions(data: Slice[U8], opts: QrEncodeOptions) -> Result[BitMatrix,BarcodeError]` — Encodes raw bytes as an ISO/IEC 18004 QR Code Model 2 `BitMatrix` with full options.
+- `pub fun EncodeQr(data: String, ec: QrEcLevel) -> Result[BitMatrix,BarcodeError]` — Encodes a UTF-8 string into a QR Code Model 2 `BitMatrix` with the requested error correction level.
+- `pub fun EncodeQrBytes(data: Slice[U8], ec: QrEcLevel) -> Result[BitMatrix,BarcodeError]` — Encodes raw bytes into a QR Code Model 2 `BitMatrix` with the requested error correction level.
+- `pub fun NewBitMatrix(width: I64, height: I64) -> BitMatrix` — Creates a zero-initialized `BitMatrix` of size `width x height`.
+- `pub fun MatrixGet(m: BitMatrix, x: I64, y: I64) -> Bool` — Gets bit `(x, y)` (returns `false` out of bounds).
+- `pub fun MatrixSet(var m: BitMatrix, x: I64, y: I64, dark: Bool)` — Sets bit `(x, y)` (no-op out of bounds).
+- `pub fun QrMaskBit(mask: I64, x: I64, y: I64) -> Bool` — Returns `true` if QR data mask `mask` (0..7) flips module `(x, y)`.
+- `pub fun DrawQrFunctionPatterns(var m: BitMatrix, var isFunc: List[U8], version: I64)` — Draws dummy format modules (reserves them) and version info (if V >= 7), plus all function patterns.
+- `pub fun DrawQrFormatBits(var m: BitMatrix, level: QrEcLevel, mask: I64)` — Writes both redundant copies of the BCH(15,5) format bits for `level` and `mask`.
+- `pub fun PlaceQrCodewords(var m: BitMatrix, isFunc: Slice[U8], codewords: Slice[U8])` — Places interleaved codeword bytes in ISO/IEC 18004 zig-zag order into non-function modules.
+- `pub fun ApplyQrMask(var m: BitMatrix, isFunc: Slice[U8], mask: I64)` — Toggles all non-function modules matching `mask`.
+- `pub fun QrPenaltyScore(m: BitMatrix) -> I64` — Computes ISO/IEC 18004 mask penalty score (rules N1–N4).
+- `pub struct Homography { pub a11: F64 pub a12: F64 pub a13: F64 pub a21: F64 pub a22: F64 pub a23: F64 pub a31: F64 pub a32: F64 pub a33: F64 }` — 3x3 projective homography transform mapping QR module coordinates to image pixel coordinates.
+- `pub fun Homography.SquareToQuad(x0: F64, y0: F64, x1: F64, y1: F64, x2: F64, y2: F64, x3: F64, y3: F64) -> Homography` — Builds transform mapping the unit square `(0,0),(1,0),(1,1),(0,1)` to `(x0,y0)..(x3,y3)`.
+- `pub fun Homography.Adjoint(self) -> Homography` — Returns the adjugate (scaled inverse) of `self`.
+- `pub fun Homography.Times(self, o: Homography) -> Homography` — Multiplies `self * o`.
+- `pub fun Homography.QuadToQuad(sx0: F64, sy0: F64, sx1: F64, sy1: F64, sx2: F64, sy2: F64, sx3: F64, sy3: F64, dx0: F64, dy0: F64, dx1: F64, dy1: F64, dx2: F64, dy2: F64, dx3: F64, dy3: F64) -> Homography` — Builds a perspective transform mapping source quad `(sx0,sy0)..(sx3,sy3)` to destination quad `(dx0,dy0)..(dx3,dy3)`.
+- `pub fun Homography.Transform(self, x: F64, y: F64) -> Point` — Projects module coordinate `(x, y)` to image pixel coordinates.
+- `pub const QR_MAX_VERSION: I64` — Maximum supported QR Code Model 2 version.
+- `pub const QR_ECC_CODEWORDS_PER_BLOCK: Slice[U8]` — Maximum supported QR Code Model 2 version.
+- `pub const QR_NUM_EC_BLOCKS: Slice[U8]`
+- `pub const QR_ALIGN_COUNTS: Slice[U8]`
+- `pub const QR_ALIGN_POSITIONS: Slice[U8]`
+- `pub const QR_TOTAL_CODEWORDS: Slice[U16]`
+- `pub const QR_DATA_CODEWORDS: Slice[U16]`
+- `pub const QR_FORMAT_BITS: Slice[U16]` — ISO/IEC 18004 masked BCH(15,5) format strings indexed by `(formatBits << 3) | mask`.
+- `pub const QR_VERSION_BITS: Slice[U32]` — ISO/IEC 18004 BCH(18,6) version strings for versions 7..40.
+- `pub const QR_ALNUM_CHARSET: Slice[U8]` — Alphanumeric character set (45 symbols).
+- `pub fun QrLevelIndex(level: QrEcLevel) -> I64` — Returns EC level index (0=L, 1=M, 2=Q, 3=H).
+- `pub fun QrLevelFormatBits(level: QrEcLevel) -> I64` — Returns ISO/IEC 18004 2-bit format indicator for `level` (L=01, M=00, Q=11, H=10).
+- `pub fun QrLevelFromFormatBits(bits: I64) -> QrEcLevel` — Converts ISO/IEC 18004 2-bit format indicator to `QrEcLevel`.
+- `pub fun QrEcCodewordsPerBlock(version: I64, levelIdx: I64) -> I64` — Error-correction codewords per block for `version` (1..40) and `levelIdx` (0..3).
+- `pub fun QrEcBlockCount(version: I64, levelIdx: I64) -> I64` — Number of error-correction blocks for `version` (1..40) and `levelIdx` (0..3).
+- `pub fun QrTotalCodewords(version: I64) -> I64` — Total codewords (data + ECC) for `version` (1..40).
+- `pub fun QrDataCodewords(version: I64, levelIdx: I64) -> I64` — Data codewords for `version` (1..40) and `levelIdx` (0..3).
+- `pub fun QrAlignCount(version: I64) -> I64` — Number of alignment pattern coordinates per axis for `version`.
+- `pub fun QrAlignPos(version: I64, idx: I64) -> I64` — Alignment pattern coordinate at `idx` (0-based) for `version`.
+- `pub fun QrAlnumIndex(b: U8) -> I64` — Returns alphanumeric index `0..44`, or `-1` if not alphanumeric.
+- `pub fun HammingDistance32(a: U32, b: U32) -> I64` — Returns number of dark/light bits differing between `a` and `b`.
+- `pub fun EncodeQrFormatBits(level: QrEcLevel, mask: I64) -> U16` — Computes the masked 15-bit BCH(15,5) format word for `level` and `mask` (0..7).
+- `pub struct QrFormatInfo { pub ecBits: I64 pub mask: I64 }` — Decoded QR BCH(15,5) format fields.
+- `pub fun DecodeQrFormatBits(raw1: U32, raw2: U32) -> Option[QrFormatInfo]` — Decodes a 15-bit masked BCH(15,5) format word using up to two redundant copies.
+- `pub fun EncodeQrVersionBits(version: I64) -> U32` — Computes the 18-bit BCH(18,6) version word for `version` (7..40).
+- `pub fun DecodeQrVersionBits(raw: U32) -> Option[I64]` — Decodes an 18-bit BCH(18,6) version word with Hamming distance <= 3, returning version `7..40`.
+- `pub fun ValidateHexColor(color: String) -> Result[String,BarcodeError]` — Validates `#RGB` or `#RRGGBB` strictly (anti-XSS) and returns the normalized hex string.
+- `pub fun ToSvg(m: BitMatrix, scale: I64, quietZone: I64, fgHex: String, bgHex: String) -> Result[String,BarcodeError]` — Renders a 2D `BitMatrix` (e.g. QR Code) as a crisp-edge SVG document.
+- `pub fun ToAscii(m: BitMatrix, quietZone: I64) -> String` — Renders a 2D `BitMatrix` as ASCII art (`##` for dark, `  ` for light).
+- `pub fun ToRgba(m: BitMatrix, scale: I64, quietZone: I64) -> Result[RgbaImage,BarcodeError]` — Renders a 2D `BitMatrix` as an RGBA8 image buffer with black-on-white (or inverted) pixels.
+- `pub fun ToSvg1D(code: LinearCode, moduleWidth: I64, height: I64, quietZone: I64, fgHex: String, bgHex: String) -> Result[String,BarcodeError]` — Renders a 1D `LinearCode` as a crisp-edge SVG document.
+- `pub fun ToAscii1D(code: LinearCode, quietZone: I64) -> String` — Renders a 1D `LinearCode` as a single ASCII strip (`|` for bar, ` ` for space).
+- `pub fun ToRgba1D(code: LinearCode, moduleWidth: I64, height: I64, quietZone: I64) -> Result[RgbaImage,BarcodeError]` — Renders a 1D `LinearCode` as an RGBA8 image buffer with vertical quiet zone.
+- `pub fun GfMul(a: U8, b: U8) -> U8` — Multiplies two elements in GF(256) modulo `0x11D`.
+- `pub fun GfInv(a: U8) -> U8` — Returns the multiplicative inverse of non-zero `a` in GF(256) (returns 0 for 0).
+- `pub fun GfExp(exp: I64) -> U8` — Returns `alpha^exp` in GF(256).
+- `pub fun RsComputeDivisor(degree: I64) -> List[U8]` — Builds the QR Reed-Solomon generator polynomial of degree `degree` (monic, highest degree first).
+- `pub fun RsComputeRemainder(data: Slice[U8], divisor: Slice[U8]) -> List[U8]` — Computes `eccLen` Reed-Solomon parity bytes for `data` using generator polynomial `divisor`.
+- `pub fun RsDecode(var codewords: List[U8], eccLen: I64) -> Result[I64,BarcodeError]` — Corrects errors in-place inside `codewords` (data + `eccLen` parity bytes, total length `<= 255`).
+- `pub const MAX_IMAGE_DIM: I64` — Maximum permitted image width or height in pixels.
+- `pub const MAX_IMAGE_PIXELS: I64` — Maximum permitted image pixel count (32 MP).
+- `pub const MAX_MULTI_RESULTS: I64` — Maximum permitted results returned from `DecodeMulti`.
+- `pub const MAX_RENDER_DIM: I64` — Maximum permitted render width or height in pixels.
+- `pub const MAX_RENDER_PIXELS: I64` — Maximum permitted render pixel count (16 MP).
+- `pub enum BarcodeErrorKind { InvalidInput LimitExceeded NotFound Checksum ReedSolomon Unsupported Format }` — Structured error categories returned by `barcode`.
+- `pub struct BarcodeError { pub kind: BarcodeErrorKind pub message: String }` — Structured error returned by all fallible `barcode` operations.
+- `pub fun BarcodeErrorKind.Eq(self, other: BarcodeErrorKind) -> Bool`
+- `pub fun BarcodeErrorKind.ToString(self) -> String`
+- `pub fun BarcodeError.New(kind: BarcodeErrorKind, message: String) -> BarcodeError`
+- `pub fun BarcodeError.InvalidInput(msg: String) -> BarcodeError`
+- `pub fun BarcodeError.LimitExceeded(msg: String) -> BarcodeError`
+- `pub fun BarcodeError.NotFound(msg: String) -> BarcodeError`
+- `pub fun BarcodeError.Checksum(msg: String) -> BarcodeError`
+- `pub fun BarcodeError.ReedSolomon(msg: String) -> BarcodeError`
+- `pub fun BarcodeError.Unsupported(msg: String) -> BarcodeError`
+- `pub fun BarcodeError.Format(msg: String) -> BarcodeError`
+- `pub fun BarcodeError.Eq(self, other: BarcodeError) -> Bool`
+- `pub fun BarcodeError.ToString(self) -> String`
+- `pub enum BarcodeFormat { QrCode Ean13 Ean8 UpcA UpcE Code128 Gs1_128 Code39 Code93 Itf Itf14 Codabar DataMatrix Pdf417 Aztec }` — Supported barcode symbologies (Phase 1 active; DataMatrix/Pdf417/Aztec reserved for Phase 2).
+- `pub fun BarcodeFormat.Eq(self, other: BarcodeFormat) -> Bool`
+- `pub fun BarcodeFormat.ToString(self) -> String`
+- `pub enum QrEcLevel { L M Q H }` — QR Code error correction level (ISO/IEC 18004).
+- `pub fun QrEcLevel.Eq(self, other: QrEcLevel) -> Bool`
+- `pub fun QrEcLevel.ToString(self) -> String`
+- `pub struct LumaImage { pub width: I64 pub height: I64 pub stride: I64 pub pixels: Slice[U8] }` — Raw 8-bit grayscale image view (zero-copy friendly for YUV Y-planes).
+- `pub struct RgbaImage { pub width: I64 pub height: I64 pub stride: I64 pub pixels: List[U8] }` — Raw RGBA8 image buffer returned by renderers and accepted by decoders.
+- `pub struct Point { pub x: F32 pub y: F32 }` — 2D point in image pixel coordinates.
+- `pub struct BitMatrix { pub width: I64 pub height: I64 pub bits: List[U8] }` — Compact 2D bit matrix (row-major, 1 byte per bit: 0 = light/white, 1 = dark/black).
+- `pub struct LinearCode { pub format: BarcodeFormat pub text: String pub modules: List[Bool] }` — Encoded 1D linear barcode module pattern (`true` = dark bar, `false` = light space).
+- `pub struct WifiPayload { pub auth: String pub ssid: String pub password: String pub hidden: Bool }` — Structured WiFi network configuration payload (`WIFI:...;;`).
+- `pub struct ContactPayload { pub name: String pub phone: String pub email: String pub org: String pub address: String pub isMeCard: Bool }` — Structured contact card payload (vCard / MeCard).
+- `pub struct OtpAuthPayload { pub kind: String pub label: String pub secret: String pub issuer: String pub algorithm: String pub digits: I64 pub period: I64 pub counter: I64 }` — Structured TOTP/HOTP provisioning URI payload (`otpauth://...`).
+- `pub struct EmvTlv { pub tag: String pub value: String }` — Single TLV entry in an EMVCo payment QR payload.
+- `pub struct EmvCoPayload { pub merchantName: String pub merchantCity: String pub currency: String pub amount: String pub countryCode: String pub crc: String pub fields: List[EmvTlv] }` — Structured EMVCo Merchant-Presented QR payload with verified CRC16-CCITT.
+- `pub struct Gs1Element { pub ai: String pub value: String }` — Single GS1 Application Identifier entry.
+- `pub struct Gs1AiPayload { pub gtin: String pub batch: String pub expiry: String pub serial: String pub count: String pub elements: List[Gs1Element] }` — Structured GS1-128 / GS1 QR Application Identifier payload.
+- `pub struct SimplePayload { pub value: String pub extra: String }` — Structured URI / Email / Tel / SMS / Geo / VEvent payload.
+- `pub enum ParsedPayload { WiFi(WifiPayload) VCard(ContactPayload) MeCard(ContactPayload) OtpAuth(OtpAuthPayload) EmvCo(EmvCoPayload) Gs1Ai(Gs1AiPayload) Uri(String) Email(SimplePayload) Tel(String) Sms(SimplePayload) Geo(SimplePayload) VEvent(SimplePayload) }` — Parsed business payload attached to `ScanResult.parsed`.
+- `pub struct ScanResult { pub format: BarcodeFormat pub text: String pub rawBytes: List[U8] pub ecLevel: String pub points: List[Point] pub parsed: Option[ParsedPayload] }` — Decoded barcode result with raw bytes, text, EC level, corner/endpoint coordinates, and optional parsed payload.
+- `pub struct DecodeOptions { pub formats: List[BarcodeFormat] pub tryHarder: Bool pub tryRotate: Bool pub tryInverted: Bool pub maxResults: I64 pub parsePayload: Bool pub itfAllowedLengths: List[I64] }` — Decoding configuration options.
+- `pub fun DecodeOptions.Default() -> DecodeOptions` — Returns default decoding options scanning all Phase 1 formats.
+- `pub fun DecodeOptions.AllowsFormat(self, fmt: BarcodeFormat) -> Bool` — Returns true if `fmt` is enabled by `self.formats` (empty list enables all Phase 1 formats).
+- `pub fun DecodeOptions.AllowsAny1D(self) -> Bool` — Returns true if any 1D linear barcode format is enabled.
+- `pub struct QrEncodeOptions { pub ecLevel: QrEcLevel pub eci: Option[I64] pub fnc1: Bool pub minVersion: I64 }` — Optional QR encoder settings supporting ECI assignment, FNC1 indicator, and minimum version.
+- `pub fun QrEncodeOptions.Default() -> QrEncodeOptions`
+- `pub fun NewZeroU8(n: I64) -> List[U8]` — Allocates a zero-filled `List[U8]` of `n` bytes using non-aliasing `.rodata` chunk copies.
+- `pub fun NewZeroI32(n: I64) -> List[I32]` — Allocates a zero-filled `List[I32]` of `n` elements.
+- `pub fun ValidateLumaBuffer(width: I64, height: I64, stride: I64, byteLen: I64) -> Result[Unit,BarcodeError]` — Validates grayscale image dimensions, stride, pixel budget, and buffer length before allocation.
+- `pub fun ValidateRgbaBuffer(width: I64, height: I64, stride: I64, byteLen: I64) -> Result[Unit,BarcodeError]` — Validates RGBA8 image dimensions, stride, pixel budget, and buffer length before allocation.
+- `pub fun ValidateMaxResults(maxResults: I64) -> Result[I64,BarcodeError]` — Clamps `maxResults` into `[1, MAX_MULTI_RESULTS]` after validating non-negative input.
+- `pub fun BytesToValidUtf8(bytes: Slice[U8]) -> Option[String]` — Helper converting `List[U8]` to UTF-8 `String` when valid, or `.None`.
+

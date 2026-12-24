@@ -1,0 +1,241 @@
+//! ITF / ITF-14 (strict `itfAllowedLengths` anti-short-read) and Codabar (A/B/C/D start/stop) codecs.
+
+// --- ITF (Interleaved 2 of 5) ---
+const ITF_START: Slice[U8] = [1u8, 1u8, 1u8, 1u8]
+const ITF_STOP: Slice[U8] = [2u8, 1u8, 1u8]
+const ITF_PATTERNS: Slice[U8] = [1u8, 1u8, 2u8, 2u8, 1u8, 2u8, 1u8, 1u8, 1u8, 2u8, 1u8, 2u8, 1u8, 1u8, 2u8, 2u8, 2u8, 1u8, 1u8, 1u8, 1u8, 1u8, 2u8, 1u8, 2u8, 2u8, 1u8, 2u8, 1u8, 1u8, 1u8, 2u8, 2u8, 1u8, 1u8, 1u8, 1u8, 1u8, 2u8, 2u8, 2u8, 1u8, 1u8, 2u8, 1u8, 1u8, 2u8, 1u8, 2u8, 1u8]
+
+// 0
+// 1
+// 2
+// 3
+// 4
+// 5
+// 6
+// 7
+// 8
+// 9
+
+// --- Codabar ---
+const CODABAR_ALPHABET: Slice[U8] = b"0123456789-$:/.+ABCD"
+const CODABAR_PATTERNS: Slice[U8] = [1u8, 1u8, 1u8, 1u8, 1u8, 2u8, 2u8, 1u8, 1u8, 1u8, 1u8, 2u8, 2u8, 1u8, 1u8, 1u8, 1u8, 2u8, 1u8, 1u8, 2u8, 2u8, 2u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 2u8, 1u8, 1u8, 2u8, 1u8, 2u8, 1u8, 1u8, 1u8, 1u8, 2u8, 1u8, 1u8, 2u8, 1u8, 1u8, 1u8, 1u8, 2u8, 1u8, 2u8, 1u8, 1u8, 2u8, 1u8, 1u8, 1u8, 2u8, 2u8, 1u8, 1u8, 1u8, 1u8, 2u8, 1u8, 1u8, 2u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 2u8, 2u8, 1u8, 1u8, 1u8, 1u8, 2u8, 2u8, 1u8, 1u8, 1u8, 2u8, 1u8, 1u8, 1u8, 2u8, 1u8, 2u8, 2u8, 1u8, 2u8, 1u8, 1u8, 1u8, 2u8, 2u8, 1u8, 2u8, 1u8, 2u8, 1u8, 1u8, 1u8, 1u8, 2u8, 1u8, 2u8, 1u8, 2u8, 1u8, 1u8, 2u8, 2u8, 1u8, 2u8, 1u8, 1u8, 2u8, 1u8, 2u8, 1u8, 1u8, 2u8, 1u8, 1u8, 1u8, 2u8, 1u8, 2u8, 2u8, 1u8, 1u8, 1u8, 2u8, 2u8, 2u8, 1u8]
+
+// 0
+// 1
+// 2
+// 3
+// 4
+// 5
+// 6
+// 7
+// 8
+// 9
+// -
+// $
+// :
+// /
+// .
+// +
+// A
+// B
+// C
+// D
+
+/// Encodes an Interleaved 2-of-5 (`Itf`) barcode (even number of digits).
+pub fun EncodeItf(input: String) -> LinearCode ! BarcodeError {
+	let b = input.Bytes()
+	let n = b.Len()
+	if n == 0 || n % 2 != 0 {
+		return .Err(BarcodeError.InvalidInput("itf: input must have an even, non-zero number of digits"))
+	}
+	var i: I64 = 0
+	for i < n {
+		if b[i] < b'0' || b[i] > b'9' {
+			return .Err(BarcodeError.InvalidInput("itf: input must contain ASCII digits only"))
+		}
+		i += 1
+	}
+	var mods: List[Bool] = []
+	AppendPattern(var mods, ITF_START, true)
+	i = 0
+	for i < n {
+		let d1 = (b[i] - b'0') as I64 * 5
+		let d2 = (b[i + 1] - b'0') as I64 * 5
+		var j: I64 = 0
+		for j < 5 {
+			AppendModules(var mods, ITF_PATTERNS[d1 + j] as I64, true)
+			AppendModules(var mods, ITF_PATTERNS[d2 + j] as I64, false)
+			j += 1
+		}
+		i += 2
+	}
+	AppendPattern(var mods, ITF_STOP, true)
+	.Ok(LinearCode{ format: .Itf; text: input; modules: mods })
+}
+
+/// Encodes an ITF-14 barcode (13 digits auto-computes check digit; 14 digits validates it).
+pub fun EncodeItf14(input: String) -> LinearCode ! BarcodeError {
+	let digits = match NormalizeDigits(input, 13, 14, "itf14") {
+		.Ok(d) => d
+		.Err(e) => return .Err(e)
+	}
+	let s = String.FromBytes(digits.AsSlice())
+	match EncodeItf(s) {
+		.Ok(code) => .Ok(LinearCode{ format: .Itf14; text: s; modules: code.modules })
+		.Err(e) => .Err(e)
+	}
+}
+
+/// Encodes a Codabar barcode with explicit A/B/C/D start and stop characters.
+pub fun EncodeCodabar(input: String) -> LinearCode ! BarcodeError {
+	let b = input.Bytes()
+	let n = b.Len()
+	if n < 2 {
+		return .Err(BarcodeError.InvalidInput("codabar: input must include start and stop characters (A-D)"))
+	}
+	let first = b[0]
+	let last = b[n - 1]
+	let validFirst = first == b'A' || first == b'B' || first == b'C' || first == b'D'
+	let validLast = last == b'A' || last == b'B' || last == b'C' || last == b'D'
+	if !validFirst || !validLast {
+		return .Err(BarcodeError.InvalidInput("codabar: start and stop must be A, B, C, or D"))
+	}
+	var mods: List[Bool] = []
+	var i: I64 = 0
+	for i < n {
+		let idx = IndexInSlice(CODABAR_ALPHABET, b[i])
+		if idx < 0 {
+			return .Err(BarcodeError.InvalidInput("codabar: unsupported character"))
+		}
+		if i > 0 && i < n - 1 && idx >= 16 {
+			return .Err(BarcodeError.InvalidInput("codabar: A-D only allowed as start/stop"))
+		}
+		let po = idx * 7
+		AppendPattern(var mods, CODABAR_PATTERNS[po..po + 7], true)
+		if i + 1 < n {
+			AppendModules(var mods, 1, false)
+		}
+		i += 1
+	}
+	.Ok(LinearCode{ format: .Codabar; text: input; modules: mods })
+}
+
+@NoGC
+fun MatchItfDigit5(arr: Slice[I32]) -> I64 {
+	var best: I64 = -1
+	var bestVar: F64 = 0.42
+	var d: I64 = 0
+	for d < 10 {
+		let po = d * 5
+		let dVal = PatternDistance(arr, 0, ITF_PATTERNS[po..po + 5], 5, bestVar, 0.72)
+		if dVal >= 0.0 && dVal < bestVar {
+			bestVar = dVal
+			best = d
+		}
+		d += 1
+	}
+	best
+}
+
+fun IsAllowedItfLength(len: I64, allowed: Slice[I64]) -> Bool {
+	var i: I64 = 0
+	for i < allowed.Len() {
+		if allowed[i] == len { return true }
+		i += 1
+	}
+	false
+}
+
+/// Attempts to decode an ITF or ITF-14 barcode enforcing `opts.itfAllowedLengths`.
+pub fun DecodeItfRow(runs: Slice[I32], starts: Slice[I32], y: I64, imgWidth: I64, reversed: Bool, opts: DecodeOptions) -> ?ScanResult {
+	let wantItf = opts.AllowsFormat(.Itf)
+	let wantItf14 = opts.AllowsFormat(.Itf14)
+	if !wantItf && !wantItf14 { return .None }
+	let n = runs.Len()
+	var pos: I64 = 1
+	for pos + 17 <= n {
+		if PatternDistance(runs, pos, ITF_START, 4, 0.35, 0.70) >= 0.0 {
+			let startW = SumRuns(runs, pos, 4)
+			if pos > 0 && runs[pos - 1] as I64 >= startW {
+				let digits: List[U8] = []
+				var p = pos + 4
+				var stopped = false
+				var endRun = p
+				for p + 3 <= n {
+					let stopQzOk = p + 3 >= n || runs[p + 3] as I64 >= startW
+					if digits.Len() >= 2 && stopQzOk && PatternDistance(runs, p, ITF_STOP, 3, 0.35, 0.70) >= 0.0 {
+						stopped = true
+						endRun = p + 2
+						break
+					}
+					if p + 10 > n { break }
+					var barBuf: Array[I32, 5] = [runs[p], runs[p + 2], runs[p + 4], runs[p + 6], runs[p + 8]]
+					var spcBuf: Array[I32, 5] = [runs[p + 1], runs[p + 3], runs[p + 5], runs[p + 7], runs[p + 9]]
+					let d1 = MatchItfDigit5(barBuf.AsSlice())
+					let d2 = MatchItfDigit5(spcBuf.AsSlice())
+					if d1 < 0 || d2 < 0 { break }
+					digits.Push(d1 as U8 + b'0')
+					digits.Push(d2 as U8 + b'0')
+					p += 10
+				}
+				if stopped && IsAllowedItfLength(digits.Len(), opts.itfAllowedLengths.AsSlice()) {
+					let qzAfterOk = endRun + 1 >= n || runs[endRun + 1] as I64 >= startW
+					if qzAfterOk {
+						let x0 = starts[pos] as I64
+						let x1 = starts[endRun] as I64 + runs[endRun] as I64
+						let txt = String.FromBytes(digits.AsSlice())
+						if digits.Len() == 14 && wantItf14 && VerifyMod10(digits.AsSlice()) {
+							return .Some(MakeLinearResult(.Itf14, txt, y, x0, x1, reversed, imgWidth, opts.parsePayload))
+						}
+						if wantItf {
+							return .Some(MakeLinearResult(.Itf, txt, y, x0, x1, reversed, imgWidth, opts.parsePayload))
+						}
+					}
+				}
+			}
+		}
+		pos += 2
+	}
+	.None
+}
+
+/// Attempts to decode a Codabar barcode (enforcing A/B/C/D start/stop symbols) from a row.
+pub fun DecodeCodabarRow(runs: Slice[I32], starts: Slice[I32], y: I64, imgWidth: I64, reversed: Bool, opts: DecodeOptions) -> ?ScanResult {
+	if !opts.AllowsFormat(.Codabar) { return .None }
+	let n = runs.Len()
+	var pos: I64 = 1
+	for pos + 15 <= n {
+		let startSym = MatchSymbol(runs, pos, CODABAR_PATTERNS, 20, 7, 0.35)
+		if startSym >= 16 && startSym <= 19 {
+			let startW = SumRuns(runs, pos, 7)
+			if pos > 0 && runs[pos - 1] as I64 * 3 >= startW {
+				let out: List[U8] = [CODABAR_ALPHABET[startSym]]
+				var p = pos + 8
+				var stopped = false
+				var endRun = p
+				for p + 7 <= n {
+					let sym = MatchSymbol(runs, p, CODABAR_PATTERNS, 20, 7, 0.35)
+					if sym < 0 { break }
+					out.Push(CODABAR_ALPHABET[sym])
+					if sym >= 16 && sym <= 19 {
+						stopped = true
+						endRun = p + 6
+						break
+					}
+					p += 8
+				}
+				if stopped && out.Len() >= 3 {
+					let qzAfterOk = endRun + 1 >= n || runs[endRun + 1] as I64 * 3 >= startW
+					if qzAfterOk {
+						let x0 = starts[pos] as I64
+						let x1 = starts[endRun] as I64 + runs[endRun] as I64
+						let txt = String.FromBytes(out.AsSlice())
+						return .Some(MakeLinearResult(.Codabar, txt, y, x0, x1, reversed, imgWidth, opts.parsePayload))
+					}
+				}
+			}
+		}
+		pos += 2
+	}
+	.None
+}

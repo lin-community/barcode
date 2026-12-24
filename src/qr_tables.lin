@@ -1,0 +1,198 @@
+//! Static ISO/IEC 18004 QR Code tables, BCH(15,5) format info, and BCH(18,6) version info codecs.
+//!
+//! All tables are immutable `.rodata` `Slice` constants so they are `@NoGC` and race-free.
+
+/// Maximum supported QR Code Model 2 version.
+pub const QR_MAX_VERSION: I64 = 40
+
+pub const QR_ECC_CODEWORDS_PER_BLOCK: Slice[U8] = [7u8, 10u8, 15u8, 20u8, 26u8, 18u8, 20u8, 24u8, 30u8, 18u8, 20u8, 24u8, 26u8, 30u8, 22u8, 24u8, 28u8, 30u8, 28u8, 28u8, 28u8, 28u8, 30u8, 30u8, 26u8, 28u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 10u8, 16u8, 26u8, 18u8, 24u8, 16u8, 18u8, 22u8, 22u8, 26u8, 30u8, 22u8, 22u8, 24u8, 24u8, 28u8, 28u8, 26u8, 26u8, 26u8, 26u8, 28u8, 28u8, 28u8, 28u8, 28u8, 28u8, 28u8, 28u8, 28u8, 28u8, 28u8, 28u8, 28u8, 28u8, 28u8, 28u8, 28u8, 28u8, 28u8, 13u8, 22u8, 18u8, 26u8, 18u8, 24u8, 18u8, 22u8, 20u8, 24u8, 28u8, 26u8, 24u8, 20u8, 30u8, 24u8, 28u8, 28u8, 26u8, 30u8, 28u8, 30u8, 30u8, 30u8, 30u8, 28u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 17u8, 28u8, 22u8, 16u8, 22u8, 28u8, 26u8, 26u8, 24u8, 28u8, 24u8, 28u8, 22u8, 24u8, 24u8, 30u8, 28u8, 28u8, 26u8, 28u8, 30u8, 24u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8]
+
+pub const QR_NUM_EC_BLOCKS: Slice[U8] = [1u8, 1u8, 1u8, 1u8, 1u8, 2u8, 2u8, 2u8, 2u8, 4u8, 4u8, 4u8, 4u8, 4u8, 6u8, 6u8, 6u8, 6u8, 7u8, 8u8, 8u8, 9u8, 9u8, 10u8, 12u8, 12u8, 12u8, 13u8, 14u8, 15u8, 16u8, 17u8, 18u8, 19u8, 19u8, 20u8, 21u8, 22u8, 24u8, 25u8, 1u8, 1u8, 1u8, 2u8, 2u8, 4u8, 4u8, 4u8, 5u8, 5u8, 5u8, 8u8, 9u8, 9u8, 10u8, 10u8, 11u8, 13u8, 14u8, 16u8, 17u8, 17u8, 18u8, 20u8, 21u8, 23u8, 25u8, 26u8, 28u8, 29u8, 31u8, 33u8, 35u8, 37u8, 38u8, 40u8, 43u8, 45u8, 47u8, 49u8, 1u8, 1u8, 2u8, 2u8, 4u8, 4u8, 6u8, 6u8, 8u8, 8u8, 8u8, 10u8, 12u8, 16u8, 12u8, 17u8, 16u8, 18u8, 21u8, 20u8, 23u8, 23u8, 25u8, 27u8, 29u8, 34u8, 34u8, 35u8, 38u8, 40u8, 43u8, 45u8, 48u8, 51u8, 53u8, 56u8, 59u8, 62u8, 65u8, 68u8, 1u8, 1u8, 2u8, 4u8, 4u8, 4u8, 5u8, 6u8, 8u8, 8u8, 11u8, 11u8, 16u8, 16u8, 18u8, 16u8, 19u8, 21u8, 25u8, 25u8, 25u8, 34u8, 30u8, 32u8, 35u8, 37u8, 40u8, 42u8, 45u8, 48u8, 51u8, 54u8, 57u8, 60u8, 63u8, 66u8, 70u8, 74u8, 77u8, 81u8]
+
+pub const QR_ALIGN_COUNTS: Slice[U8] = [0u8, 2u8, 2u8, 2u8, 2u8, 2u8, 3u8, 3u8, 3u8, 3u8, 3u8, 3u8, 3u8, 4u8, 4u8, 4u8, 4u8, 4u8, 4u8, 4u8, 5u8, 5u8, 5u8, 5u8, 5u8, 5u8, 5u8, 6u8, 6u8, 6u8, 6u8, 6u8, 6u8, 6u8, 7u8, 7u8, 7u8, 7u8, 7u8, 7u8]
+
+pub const QR_ALIGN_POSITIONS: Slice[U8] = [0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 6u8, 18u8, 0u8, 0u8, 0u8, 0u8, 0u8, 6u8, 22u8, 0u8, 0u8, 0u8, 0u8, 0u8, 6u8, 26u8, 0u8, 0u8, 0u8, 0u8, 0u8, 6u8, 30u8, 0u8, 0u8, 0u8, 0u8, 0u8, 6u8, 34u8, 0u8, 0u8, 0u8, 0u8, 0u8, 6u8, 22u8, 38u8, 0u8, 0u8, 0u8, 0u8, 6u8, 24u8, 42u8, 0u8, 0u8, 0u8, 0u8, 6u8, 26u8, 46u8, 0u8, 0u8, 0u8, 0u8, 6u8, 28u8, 50u8, 0u8, 0u8, 0u8, 0u8, 6u8, 30u8, 54u8, 0u8, 0u8, 0u8, 0u8, 6u8, 32u8, 58u8, 0u8, 0u8, 0u8, 0u8, 6u8, 34u8, 62u8, 0u8, 0u8, 0u8, 0u8, 6u8, 26u8, 46u8, 66u8, 0u8, 0u8, 0u8, 6u8, 26u8, 48u8, 70u8, 0u8, 0u8, 0u8, 6u8, 26u8, 50u8, 74u8, 0u8, 0u8, 0u8, 6u8, 30u8, 54u8, 78u8, 0u8, 0u8, 0u8, 6u8, 30u8, 56u8, 82u8, 0u8, 0u8, 0u8, 6u8, 30u8, 58u8, 86u8, 0u8, 0u8, 0u8, 6u8, 34u8, 62u8, 90u8, 0u8, 0u8, 0u8, 6u8, 28u8, 50u8, 72u8, 94u8, 0u8, 0u8, 6u8, 26u8, 50u8, 74u8, 98u8, 0u8, 0u8, 6u8, 30u8, 54u8, 78u8, 102u8, 0u8, 0u8, 6u8, 28u8, 54u8, 80u8, 106u8, 0u8, 0u8, 6u8, 32u8, 58u8, 84u8, 110u8, 0u8, 0u8, 6u8, 30u8, 58u8, 86u8, 114u8, 0u8, 0u8, 6u8, 34u8, 62u8, 90u8, 118u8, 0u8, 0u8, 6u8, 26u8, 50u8, 74u8, 98u8, 122u8, 0u8, 6u8, 30u8, 54u8, 78u8, 102u8, 126u8, 0u8, 6u8, 26u8, 52u8, 78u8, 104u8, 130u8, 0u8, 6u8, 30u8, 56u8, 82u8, 108u8, 134u8, 0u8, 6u8, 34u8, 60u8, 86u8, 112u8, 138u8, 0u8, 6u8, 30u8, 58u8, 86u8, 114u8, 142u8, 0u8, 6u8, 34u8, 62u8, 90u8, 118u8, 146u8, 0u8, 6u8, 30u8, 54u8, 78u8, 102u8, 126u8, 150u8, 6u8, 24u8, 50u8, 76u8, 102u8, 128u8, 154u8, 6u8, 28u8, 54u8, 80u8, 106u8, 132u8, 158u8, 6u8, 32u8, 58u8, 84u8, 110u8, 136u8, 162u8, 6u8, 26u8, 54u8, 82u8, 110u8, 138u8, 166u8, 6u8, 30u8, 58u8, 86u8, 114u8, 142u8, 170u8]
+
+pub const QR_TOTAL_CODEWORDS: Slice[U16] = [26u16, 44u16, 70u16, 100u16, 134u16, 172u16, 196u16, 242u16, 292u16, 346u16, 404u16, 466u16, 532u16, 581u16, 655u16, 733u16, 815u16, 901u16, 991u16, 1085u16, 1156u16, 1258u16, 1364u16, 1474u16, 1588u16, 1706u16, 1828u16, 1921u16, 2051u16, 2185u16, 2323u16, 2465u16, 2611u16, 2761u16, 2876u16, 3034u16, 3196u16, 3362u16, 3532u16, 3706u16]
+
+pub const QR_DATA_CODEWORDS: Slice[U16] = [19u16, 34u16, 55u16, 80u16, 108u16, 136u16, 156u16, 194u16, 232u16, 274u16, 324u16, 370u16, 428u16, 461u16, 523u16, 589u16, 647u16, 721u16, 795u16, 861u16, 932u16, 1006u16, 1094u16, 1174u16, 1276u16, 1370u16, 1468u16, 1531u16, 1631u16, 1735u16, 1843u16, 1955u16, 2071u16, 2191u16, 2306u16, 2434u16, 2566u16, 2702u16, 2812u16, 2956u16, 16u16, 28u16, 44u16, 64u16, 86u16, 108u16, 124u16, 154u16, 182u16, 216u16, 254u16, 290u16, 334u16, 365u16, 415u16, 453u16, 507u16, 563u16, 627u16, 669u16, 714u16, 782u16, 860u16, 914u16, 1000u16, 1062u16, 1128u16, 1193u16, 1267u16, 1373u16, 1455u16, 1541u16, 1631u16, 1725u16, 1812u16, 1914u16, 1992u16, 2102u16, 2216u16, 2334u16, 13u16, 22u16, 34u16, 48u16, 62u16, 76u16, 88u16, 110u16, 132u16, 154u16, 180u16, 206u16, 244u16, 261u16, 295u16, 325u16, 367u16, 397u16, 445u16, 485u16, 512u16, 568u16, 614u16, 664u16, 718u16, 754u16, 808u16, 871u16, 911u16, 985u16, 1033u16, 1115u16, 1171u16, 1231u16, 1286u16, 1354u16, 1426u16, 1502u16, 1582u16, 1666u16, 9u16, 16u16, 26u16, 36u16, 46u16, 60u16, 66u16, 86u16, 100u16, 122u16, 140u16, 158u16, 180u16, 197u16, 223u16, 253u16, 283u16, 313u16, 341u16, 385u16, 406u16, 442u16, 464u16, 514u16, 538u16, 596u16, 628u16, 661u16, 701u16, 745u16, 793u16, 845u16, 901u16, 961u16, 986u16, 1054u16, 1096u16, 1142u16, 1222u16, 1276u16]
+
+/// ISO/IEC 18004 masked BCH(15,5) format strings indexed by `(formatBits << 3) | mask`.
+pub const QR_FORMAT_BITS: Slice[U16] = [0x5412u16, 0x5125u16, 0x5E7Cu16, 0x5B4Bu16, 0x45F9u16, 0x40CEu16, 0x4F97u16, 0x4AA0u16, 0x77C4u16, 0x72F3u16, 0x7DAAu16, 0x789Du16, 0x662Fu16, 0x6318u16, 0x6C41u16, 0x6976u16, 0x1689u16, 0x13BEu16, 0x1CE7u16, 0x19D0u16, 0x0762u16, 0x0255u16, 0x0D0Cu16, 0x083Bu16, 0x355Fu16, 0x3068u16, 0x3F31u16, 0x3A06u16, 0x24B4u16, 0x2183u16, 0x2EDAu16, 0x2BEDu16]
+
+/// ISO/IEC 18004 BCH(18,6) version strings for versions 7..40.
+pub const QR_VERSION_BITS: Slice[U32] = [0x07C94u32, 0x085BCu32, 0x09A99u32, 0x0A4D3u32, 0x0BBF6u32, 0x0C762u32, 0x0D847u32, 0x0E60Du32, 0x0F928u32, 0x10B78u32, 0x1145Du32, 0x12A17u32, 0x13532u32, 0x149A6u32, 0x15683u32, 0x168C9u32, 0x177ECu32, 0x18EC4u32, 0x191E1u32, 0x1AFABu32, 0x1B08Eu32, 0x1CC1Au32, 0x1D33Fu32, 0x1ED75u32, 0x1F250u32, 0x209D5u32, 0x216F0u32, 0x228BAu32, 0x2379Fu32, 0x24B0Bu32, 0x2542Eu32, 0x26A64u32, 0x27541u32, 0x28C69u32]
+
+/// Alphanumeric character set (45 symbols).
+pub const QR_ALNUM_CHARSET: Slice[U8] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:"
+
+/// Returns EC level index (0=L, 1=M, 2=Q, 3=H).
+@NoGC
+pub fun QrLevelIndex(level: QrEcLevel) -> I64 {
+	match level {
+		.L => 0
+		.M => 1
+		.Q => 2
+		.H => 3
+	}
+}
+
+/// Returns ISO/IEC 18004 2-bit format indicator for `level` (L=01, M=00, Q=11, H=10).
+@NoGC
+pub fun QrLevelFormatBits(level: QrEcLevel) -> I64 {
+	match level {
+		.L => 1
+		.M => 0
+		.Q => 3
+		.H => 2
+	}
+}
+
+/// Converts ISO/IEC 18004 2-bit format indicator to `QrEcLevel`.
+@NoGC
+pub fun QrLevelFromFormatBits(bits: I64) -> QrEcLevel {
+	match bits & 3 {
+		1 => .L
+		0 => .M
+		3 => .Q
+		_ => .H
+	}
+}
+
+/// Error-correction codewords per block for `version` (1..40) and `levelIdx` (0..3).
+@NoGC
+pub fun QrEcCodewordsPerBlock(version: I64, levelIdx: I64) -> I64 {
+	QR_ECC_CODEWORDS_PER_BLOCK[levelIdx * 40 + (version - 1)] as I64
+}
+
+/// Number of error-correction blocks for `version` (1..40) and `levelIdx` (0..3).
+@NoGC
+pub fun QrEcBlockCount(version: I64, levelIdx: I64) -> I64 {
+	QR_NUM_EC_BLOCKS[levelIdx * 40 + (version - 1)] as I64
+}
+
+/// Total codewords (data + ECC) for `version` (1..40).
+@NoGC
+pub fun QrTotalCodewords(version: I64) -> I64 {
+	QR_TOTAL_CODEWORDS[version - 1] as I64
+}
+
+/// Data codewords for `version` (1..40) and `levelIdx` (0..3).
+@NoGC
+pub fun QrDataCodewords(version: I64, levelIdx: I64) -> I64 {
+	QR_DATA_CODEWORDS[levelIdx * 40 + (version - 1)] as I64
+}
+
+/// Number of alignment pattern coordinates per axis for `version`.
+@NoGC
+pub fun QrAlignCount(version: I64) -> I64 {
+	QR_ALIGN_COUNTS[version - 1] as I64
+}
+
+/// Alignment pattern coordinate at `idx` (0-based) for `version`.
+@NoGC
+pub fun QrAlignPos(version: I64, idx: I64) -> I64 {
+	QR_ALIGN_POSITIONS[(version - 1) * 7 + idx] as I64
+}
+
+/// Returns alphanumeric index `0..44`, or `-1` if not alphanumeric.
+@NoGC
+pub fun QrAlnumIndex(b: U8) -> I64 {
+	if b >= b'0' && b <= b'9' { return (b - b'0') as I64 }
+	if b >= b'A' && b <= b'Z' { return 10 + (b - b'A') as I64 }
+	match b {
+		b' ' => 36
+		b'$' => 37
+		b'%' => 38
+		b'*' => 39
+		b'+' => 40
+		b'-' => 41
+		b'.' => 42
+		b'/' => 43
+		b':' => 44
+		_ => -1
+	}
+}
+
+/// Returns number of dark/light bits differing between `a` and `b`.
+@NoGC
+pub fun HammingDistance32(a: U32, b: U32) -> I64 {
+	var x = a ^ b
+	var count: I64 = 0
+	for x != 0u32 {
+		x = x & x - 1u32
+		count += 1
+	}
+	count
+}
+
+/// Computes the masked 15-bit BCH(15,5) format word for `level` and `mask` (0..7).
+@NoGC
+pub fun EncodeQrFormatBits(level: QrEcLevel, mask: I64) -> U16 {
+	let idx = QrLevelFormatBits(level) << 3 | mask & 7
+	QR_FORMAT_BITS[idx]
+}
+
+/// Decoded QR BCH(15,5) format fields.
+pub struct QrFormatInfo {
+	pub ecBits: I64
+	pub mask: I64
+}
+
+/// Decodes a 15-bit masked BCH(15,5) format word using up to two redundant copies.
+/// Returns `QrFormatInfo` when Hamming distance <= 3, or `.None`.
+@NoGC
+pub fun DecodeQrFormatBits(raw1: U32, raw2: U32) -> ?QrFormatInfo {
+	var bestDist: I64 = 4
+	var bestIdx: I64 = -1
+	var i: I64 = 0
+	for i < 32 {
+		let cand = QR_FORMAT_BITS[i] as U32
+		let d1 = HammingDistance32(raw1, cand)
+		if d1 == 0 { return .Some(QrFormatInfo{ ecBits: i >> 3 & 3; mask: i & 7 }) }
+		if d1 < bestDist {
+			bestDist = d1
+			bestIdx = i
+		}
+		let d2 = HammingDistance32(raw2, cand)
+		if d2 == 0 { return .Some(QrFormatInfo{ ecBits: i >> 3 & 3; mask: i & 7 }) }
+		if d2 < bestDist {
+			bestDist = d2
+			bestIdx = i
+		}
+		i += 1
+	}
+	if bestIdx >= 0 && bestDist <= 3 {
+		.Some(QrFormatInfo{ ecBits: bestIdx >> 3 & 3; mask: bestIdx & 7 })
+	} else {
+		.None
+	}
+}
+
+/// Computes the 18-bit BCH(18,6) version word for `version` (7..40).
+@NoGC
+pub fun EncodeQrVersionBits(version: I64) -> U32 {
+	QR_VERSION_BITS[version - 7]
+}
+
+/// Decodes an 18-bit BCH(18,6) version word with Hamming distance <= 3, returning version `7..40`.
+@NoGC
+pub fun DecodeQrVersionBits(raw: U32) -> ?I64 {
+	var bestDist: I64 = 4
+	var bestVer: I64 = -1
+	var i: I64 = 0
+	for i < 34 {
+		let d = HammingDistance32(raw, QR_VERSION_BITS[i])
+		if d == 0 { return .Some(i + 7) }
+		if d < bestDist {
+			bestDist = d
+			bestVer = i + 7
+		}
+		i += 1
+	}
+	if bestVer >= 7 && bestDist <= 3 {
+		.Some(bestVer)
+	} else {
+		.None
+	}
+}

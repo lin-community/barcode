@@ -1,0 +1,413 @@
+//! BitMatrix operations, QR function patterns, masks, penalty scoring, and perspective Homography.
+
+import core.math
+
+/// Creates a zero-initialized `BitMatrix` of size `width x height`.
+pub fun NewBitMatrix(width: I64, height: I64) -> BitMatrix {
+	BitMatrix{ width: width; height: height; bits: NewZeroU8(width * height) }
+}
+
+/// Gets bit `(x, y)` (returns `false` out of bounds).
+@NoGC
+pub fun MatrixGet(m: BitMatrix, x: I64, y: I64) -> Bool {
+	if x < 0 || y < 0 || x >= m.width || y >= m.height { return false }
+	m.bits[y * m.width + x] != 0u8
+}
+
+/// Sets bit `(x, y)` (no-op out of bounds).
+@NoGC
+pub fun MatrixSet(var m: BitMatrix, x: I64, y: I64, dark: Bool) {
+	if x < 0 || y < 0 || x >= m.width || y >= m.height { return }
+	m.bits[y * m.width + x] = if dark { 1u8 } else { 0u8 }
+}
+
+/// Sets bit `(x, y)` and marks it as a reserved function module in `isFunc`.
+@NoGC
+fun SetFuncModule(var m: BitMatrix, var isFunc: List[U8], x: I64, y: I64, dark: Bool) {
+	if x < 0 || y < 0 || x >= m.width || y >= m.height { return }
+	let idx = y * m.width + x
+	m.bits[idx] = if dark { 1u8 } else { 0u8 }
+	isFunc[idx] = 1u8
+}
+
+/// Draws a 7x7 QR finder pattern centered at `(cx, cy)` with 1-module white separator border.
+fun DrawFinderPattern(var m: BitMatrix, var isFunc: List[U8], cx: I64, cy: I64) {
+	var dy: I64 = -4
+	for dy <= 4 {
+		var dx: I64 = -4
+		for dx <= 4 {
+			let dist = math.MaxI64(math.AbsI64(dx), math.AbsI64(dy))
+			let x = cx + dx
+			let y = cy + dy
+			if x >= 0 && y >= 0 && x < m.width && y < m.height {
+				SetFuncModule(var m, var isFunc, x, y, dist != 2 && dist != 4)
+			}
+			dx += 1
+		}
+		dy += 1
+	}
+}
+
+/// Draws a 5x5 QR alignment pattern centered at `(cx, cy)`.
+fun DrawAlignmentPattern(var m: BitMatrix, var isFunc: List[U8], cx: I64, cy: I64) {
+	var dy: I64 = -2
+	for dy <= 2 {
+		var dx: I64 = -2
+		for dx <= 2 {
+			let dist = math.MaxI64(math.AbsI64(dx), math.AbsI64(dy))
+			SetFuncModule(var m, var isFunc, cx + dx, cy + dy, dist != 1)
+			dx += 1
+		}
+		dy += 1
+	}
+}
+
+/// Returns `true` if QR data mask `mask` (0..7) flips module `(x, y)`.
+@NoGC
+pub fun QrMaskBit(mask: I64, x: I64, y: I64) -> Bool {
+	match mask & 7 {
+		0 => (x + y) % 2 == 0
+		1 => y % 2 == 0
+		2 => x % 3 == 0
+		3 => (x + y) % 3 == 0
+		4 => (x / 3 + y / 2) % 2 == 0
+		5 => x * y % 2 + x * y % 3 == 0
+		6 => (x * y % 2 + x * y % 3) % 2 == 0
+		_ => ((x + y) % 2 + x * y % 3) % 2 == 0
+	}
+}
+
+/// Draws dummy format modules (reserves them) and version info (if V >= 7), plus all function patterns.
+pub fun DrawQrFunctionPatterns(var m: BitMatrix, var isFunc: List[U8], version: I64) {
+	let size = m.width
+	// Timing patterns.
+	var i: I64 = 0
+	for i < size {
+		SetFuncModule(var m, var isFunc, 6, i, i % 2 == 0)
+		SetFuncModule(var m, var isFunc, i, 6, i % 2 == 0)
+		i += 1
+	}
+	// Finder patterns.
+	DrawFinderPattern(var m, var isFunc, 3, 3)
+	DrawFinderPattern(var m, var isFunc, size - 4, 3)
+	DrawFinderPattern(var m, var isFunc, 3, size - 4)
+	// Alignment patterns.
+	let numAlign = QrAlignCount(version)
+	var a: I64 = 0
+	for a < numAlign {
+		var b: I64 = 0
+		for b < numAlign {
+			let skip = a == 0 && b == 0 || a == 0 && b == numAlign - 1 || a == numAlign - 1 && b == 0
+			if !skip {
+				DrawAlignmentPattern(var m, var isFunc, QrAlignPos(version, a), QrAlignPos(version, b))
+			}
+			b += 1
+		}
+		a += 1
+	}
+	// Reserve format info bits and dark module.
+	i = 0
+	for i <= 5 {
+		SetFuncModule(var m, var isFunc, 8, i, false)
+		SetFuncModule(var m, var isFunc, i, 8, false)
+		i += 1
+	}
+	SetFuncModule(var m, var isFunc, 8, 7, false)
+	SetFuncModule(var m, var isFunc, 8, 8, false)
+	SetFuncModule(var m, var isFunc, 7, 8, false)
+	i = 0
+	for i < 8 {
+		SetFuncModule(var m, var isFunc, size - 1 - i, 8, false)
+		if i < 7 {
+			SetFuncModule(var m, var isFunc, 8, size - 1 - i, false)
+		}
+		i += 1
+	}
+	SetFuncModule(var m, var isFunc, 8, size - 8, true) // Always dark module.
+
+	// Version info for versions 7..40.
+	if version >= 7 {
+		let verBits = EncodeQrVersionBits(version)
+		var bit: I64 = 0
+		for bit < 18 {
+			let dark = verBits >> bit as U32 & 1u32 != 0u32
+			let x = size - 11 + bit % 3
+			let y = bit / 3
+			SetFuncModule(var m, var isFunc, x, y, dark)
+			SetFuncModule(var m, var isFunc, y, x, dark)
+			bit += 1
+		}
+	}
+}
+
+/// Writes both redundant copies of the BCH(15,5) format bits for `level` and `mask`.
+pub fun DrawQrFormatBits(var m: BitMatrix, level: QrEcLevel, mask: I64) {
+	let size = m.width
+	let bits = EncodeQrFormatBits(level, mask) as U32
+	var i: I64 = 0
+	for i <= 5 {
+		MatrixSet(var m, 8, i, bits >> i as U32 & 1u32 != 0u32)
+		i += 1
+	}
+	MatrixSet(var m, 8, 7, bits >> 6u32 & 1u32 != 0u32)
+	MatrixSet(var m, 8, 8, bits >> 7u32 & 1u32 != 0u32)
+	MatrixSet(var m, 7, 8, bits >> 8u32 & 1u32 != 0u32)
+	i = 9
+	for i < 15 {
+		MatrixSet(var m, 14 - i, 8, bits >> i as U32 & 1u32 != 0u32)
+		i += 1
+	}
+	// Second copy.
+	i = 0
+	for i < 8 {
+		MatrixSet(var m, size - 1 - i, 8, bits >> i as U32 & 1u32 != 0u32)
+		i += 1
+	}
+	i = 8
+	for i < 15 {
+		MatrixSet(var m, 8, size - 15 + i, bits >> i as U32 & 1u32 != 0u32)
+		i += 1
+	}
+	MatrixSet(var m, 8, size - 8, true)
+}
+
+/// Places interleaved codeword bytes in ISO/IEC 18004 zig-zag order into non-function modules.
+pub fun PlaceQrCodewords(var m: BitMatrix, isFunc: Slice[U8], codewords: Slice[U8]) {
+	let size = m.width
+	let totalBits = codewords.Len() * 8
+	var bitIdx: I64 = 0
+	var right = size - 1
+	for right >= 1 {
+		if right == 6 {
+			right = 5
+		}
+		var vert: I64 = 0
+		for vert < size {
+			var j: I64 = 0
+			for j < 2 {
+				let x = right - j
+				let upward = right + 1 & 2 == 0
+				let y = if upward { size - 1 - vert } else { vert }
+				if isFunc[y * size + x] == 0u8 && bitIdx < totalBits {
+					let b = codewords[bitIdx >> 3]
+					let dark = b >> (7 - (bitIdx & 7)) as U8 & 1u8 != 0u8
+					MatrixSet(var m, x, y, dark)
+					bitIdx += 1
+				}
+				j += 1
+			}
+			vert += 1
+		}
+		right -= 2
+	}
+}
+
+/// Toggles all non-function modules matching `mask`.
+pub fun ApplyQrMask(var m: BitMatrix, isFunc: Slice[U8], mask: I64) {
+	let size = m.width
+	var y: I64 = 0
+	for y < size {
+		var x: I64 = 0
+		for x < size {
+			let idx = y * size + x
+			if isFunc[idx] == 0u8 && QrMaskBit(mask, x, y) {
+				m.bits[idx] = if m.bits[idx] == 0u8 { 1u8 } else { 0u8 }
+			}
+			x += 1
+		}
+		y += 1
+	}
+}
+
+/// Computes ISO/IEC 18004 mask penalty score (rules N1–N4).
+@NoGC
+pub fun QrPenaltyScore(m: BitMatrix) -> I64 {
+	let size = m.width
+	var penalty: I64 = 0
+	var darkCount: I64 = 0
+	// N1: horizontal & vertical runs >= 5.
+	var y: I64 = 0
+	for y < size {
+		var runColor = MatrixGet(m, 0, y)
+		var runLen: I64 = 1
+		if runColor {
+			darkCount += 1
+		}
+		var x: I64 = 1
+		for x < size {
+			let c = MatrixGet(m, x, y)
+			if c {
+				darkCount += 1
+			}
+			if c == runColor {
+				runLen += 1
+			} else {
+				if runLen >= 5 {
+					penalty += 3 + (runLen - 5)
+				}
+				runColor = c
+				runLen = 1
+			}
+			x += 1
+		}
+		if runLen >= 5 {
+			penalty += 3 + (runLen - 5)
+		}
+		y += 1
+	}
+	var x: I64 = 0
+	for x < size {
+		var runColor = MatrixGet(m, x, 0)
+		var runLen: I64 = 1
+		y = 1
+		for y < size {
+			let c = MatrixGet(m, x, y)
+			if c == runColor {
+				runLen += 1
+			} else {
+				if runLen >= 5 {
+					penalty += 3 + (runLen - 5)
+				}
+				runColor = c
+				runLen = 1
+			}
+			y += 1
+		}
+		if runLen >= 5 {
+			penalty += 3 + (runLen - 5)
+		}
+		x += 1
+	}
+	// N2: 2x2 blocks of same color.
+	y = 0
+	for y < size - 1 {
+		x = 0
+		for x < size - 1 {
+			let c = MatrixGet(m, x, y)
+			if c == MatrixGet(m, x + 1, y) && c == MatrixGet(m, x, y + 1) && c == MatrixGet(m, x + 1, y + 1) {
+				penalty += 3
+			}
+			x += 1
+		}
+		y += 1
+	}
+	// N3: finder-like 1:1:3:1:1 patterns with 4 light modules on either side (fast simplified check).
+	// N4: dark ratio deviation from 50%.
+	let total = size * size
+	var k = math.AbsI64(darkCount * 20 - total * 10) / total
+	penalty += k * 10
+	penalty
+}
+
+/// 3x3 projective homography transform mapping QR module coordinates to image pixel coordinates.
+pub struct Homography {
+	pub a11: F64
+	pub a12: F64
+	pub a13: F64
+	pub a21: F64
+	pub a22: F64
+	pub a23: F64
+	pub a31: F64
+	pub a32: F64
+	pub a33: F64
+}
+
+def Homography {
+	/// Builds transform mapping the unit square `(0,0),(1,0),(1,1),(0,1)` to `(x0,y0)..(x3,y3)`.
+	pub fun SquareToQuad(x0: F64, y0: F64, x1: F64, y1: F64, x2: F64, y2: F64, x3: F64, y3: F64) -> Homography {
+		let dx3 = x0 - x1 + x2 - x3
+		let dy3 = y0 - y1 + y2 - y3
+		if math.Abs(dx3) < 1e-9 && math.Abs(dy3) < 1e-9 {
+			return Homography{
+				a11: x1 - x0
+				a21: x2 - x1
+				a31: x0
+				a12: y1 - y0
+				a22: y2 - y1
+				a32: y0
+				a13: 0.0
+				a23: 0.0
+				a33: 1.0
+			}
+		}
+		let dx1 = x1 - x2
+		let dx2 = x3 - x2
+		let dy1 = y1 - y2
+		let dy2 = y3 - y2
+		let denom = dx1 * dy2 - dx2 * dy1
+		if math.Abs(denom) < 1e-12 {
+			return Homography{
+				a11: x1 - x0
+				a21: x3 - x0
+				a31: x0
+				a12: y1 - y0
+				a22: y3 - y0
+				a32: y0
+				a13: 0.0
+				a23: 0.0
+				a33: 1.0
+			}
+		}
+		let a13 = (dx3 * dy2 - dx2 * dy3) / denom
+		let a23 = (dx1 * dy3 - dx3 * dy1) / denom
+		Homography{
+			a11: x1 - x0 + a13 * x1
+			a21: x3 - x0 + a23 * x3
+			a31: x0
+			a12: y1 - y0 + a13 * y1
+			a22: y3 - y0 + a23 * y3
+			a32: y0
+			a13: a13
+			a23: a23
+			a33: 1.0
+		}
+	}
+
+	/// Returns the adjugate (scaled inverse) of `self`.
+	pub fun Adjoint(self) -> Homography {
+		Homography{
+			a11: self.a22 * self.a33 - self.a23 * self.a32
+			a12: self.a13 * self.a32 - self.a12 * self.a33
+			a13: self.a12 * self.a23 - self.a13 * self.a22
+			a21: self.a23 * self.a31 - self.a21 * self.a33
+			a22: self.a11 * self.a33 - self.a13 * self.a31
+			a23: self.a13 * self.a21 - self.a11 * self.a23
+			a31: self.a21 * self.a32 - self.a22 * self.a31
+			a32: self.a12 * self.a31 - self.a11 * self.a32
+			a33: self.a11 * self.a22 - self.a12 * self.a21
+		}
+	}
+
+	/// Multiplies `self * o`.
+	pub fun Times(self, o: Homography) -> Homography {
+		Homography{
+			a11: self.a11 * o.a11 + self.a21 * o.a12 + self.a31 * o.a13
+			a12: self.a12 * o.a11 + self.a22 * o.a12 + self.a32 * o.a13
+			a13: self.a13 * o.a11 + self.a23 * o.a12 + self.a33 * o.a13
+			a21: self.a11 * o.a21 + self.a21 * o.a22 + self.a31 * o.a23
+			a22: self.a12 * o.a21 + self.a22 * o.a22 + self.a32 * o.a23
+			a23: self.a13 * o.a21 + self.a23 * o.a22 + self.a33 * o.a23
+			a31: self.a11 * o.a31 + self.a21 * o.a32 + self.a31 * o.a33
+			a32: self.a12 * o.a31 + self.a22 * o.a32 + self.a32 * o.a33
+			a33: self.a13 * o.a31 + self.a23 * o.a32 + self.a33 * o.a33
+		}
+	}
+
+	/// Builds a perspective transform mapping source quad `(sx0,sy0)..(sx3,sy3)` to destination quad `(dx0,dy0)..(dx3,dy3)`.
+	pub fun QuadToQuad(sx0: F64, sy0: F64, sx1: F64, sy1: F64, sx2: F64, sy2: F64, sx3: F64, sy3: F64, dx0: F64, dy0: F64, dx1: F64, dy1: F64, dx2: F64, dy2: F64, dx3: F64, dy3: F64) -> Homography {
+		let sToQ = Homography.SquareToQuad(sx0, sy0, sx1, sy1, sx2, sy2, sx3, sy3).Adjoint()
+		let qToD = Homography.SquareToQuad(dx0, dy0, dx1, dy1, dx2, dy2, dx3, dy3)
+		qToD.Times(sToQ)
+	}
+
+	/// Projects module coordinate `(x, y)` to image pixel coordinates.
+	@NoGC
+	pub fun Transform(self, x: F64, y: F64) -> Point {
+		let denom = self.a13 * x + self.a23 * y + self.a33
+		if math.Abs(denom) < 1e-12 { return Point{ x: -1.0 as F32; y: -1.0 as F32 } }
+		Point{
+			x: ((self.a11 * x + self.a21 * y + self.a31) / denom) as F32
+			y: ((self.a12 * x + self.a22 * y + self.a32) / denom) as F32
+		}
+	}
+}

@@ -1,0 +1,50 @@
+import barcode
+
+pub fun Main() {
+	// 1. Encode a WiFi QR payload safely (escapes ; : \ " automatically).
+	let wifi = match barcode.EncodeWifi("WPA2", "Office;Lab", "s3cr3t:pass", false) {
+		.Ok(s) => s
+		.Err(e) => {
+			Println(e.ToString())
+			return
+		}
+	}
+	let qrMat = match barcode.EncodeQr(wifi, .Q) {
+		.Ok(m) => m
+		.Err(e) => {
+			Println(e.ToString())
+			return
+		}
+	}
+	let qrImg = match barcode.ToRgba(qrMat, 4, 4) {
+		.Ok(r) => r
+		.Err(e) => {
+			Println(e.ToString())
+			return
+		}
+	}
+	match barcode.DecodeRgba(qrImg, barcode.DecodeOptions.Default()) {
+		.Ok(res) => Println("QR decoded: " + res.text + " (ec=" + res.ecLevel + ")")
+		.Err(e) => Println("QR decode failed: " + e.ToString())
+	}
+
+	// 2. Encode & decode a Code 128 shipping barcode.
+	let c128 = match barcode.EncodeCode128("PKG-2026-12345678") {
+		.Ok(c) => c
+		.Err(e) => {
+			Println(e.ToString())
+			return
+		}
+	}
+	let barImg = match barcode.ToRgba1D(c128, 3, 48, 12) {
+		.Ok(r) => r
+		.Err(e) => {
+			Println(e.ToString())
+			return
+		}
+	}
+	match barcode.DecodeRgba(barImg, barcode.DecodeOptions.Default()) {
+		.Ok(res) => Println("1D decoded: " + res.format.ToString() + " -> " + res.text)
+		.Err(e) => Println("1D decode failed: " + e.ToString())
+	}
+}

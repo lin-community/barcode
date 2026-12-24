@@ -1,0 +1,213 @@
+//! Contact card (vCard / MeCard) and GS1 Application Identifier payload parsers.
+
+/// Parses a vCard (`BEGIN:VCARD...END:VCARD`) payload.
+pub fun ParseVCard(text: String) -> ContactPayload ! BarcodeError {
+	if !text.StartsWith("BEGIN:VCARD") {
+		return .Err(BarcodeError.Format("vcard: missing BEGIN:VCARD"))
+	}
+	var name = ""
+	var phone = ""
+	var email = ""
+	var org = ""
+	var address = ""
+	let lines = text.Split("\n")
+	var i: I64 = 0
+	for i < lines.Len() {
+		let line = lines[i].Trim()
+		let upper = line.ToAsciiUpper()
+		if upper.StartsWith("FN:") {
+			name = line.Slice(3, line.Len())
+		} else if upper.StartsWith("FN;") {
+			match line.IndexOf(":") {
+				.Some(c) => name = line.Slice(c + 1, line.Len())
+				.None => {}
+			}
+		} else if upper.StartsWith("TEL") {
+			match line.IndexOf(":") {
+				.Some(c) => if phone == "" {
+					phone = line.Slice(c + 1, line.Len())
+				}
+				.None => {}
+			}
+		} else if upper.StartsWith("EMAIL") {
+			match line.IndexOf(":") {
+				.Some(c) => if email == "" {
+					email = line.Slice(c + 1, line.Len())
+				}
+				.None => {}
+			}
+		} else if upper.StartsWith("ORG:") {
+			org = line.Slice(4, line.Len())
+		} else if upper.StartsWith("ADR") {
+			match line.IndexOf(":") {
+				.Some(c) => if address == "" {
+					address = line.Slice(c + 1, line.Len())
+				}
+				.None => {}
+			}
+		}
+		i += 1
+	}
+	.Ok(ContactPayload{
+		name: name
+		phone: phone
+		email: email
+		org: org
+		address: address
+		isMeCard: false
+	})
+}
+
+/// Parses a MeCard (`MECARD:N:...;;`) payload.
+pub fun ParseMeCard(text: String) -> ContactPayload ! BarcodeError {
+	if !text.StartsWith("MECARD:") {
+		return .Err(BarcodeError.Format("mecard: missing MECARD: prefix"))
+	}
+	var name = ""
+	var phone = ""
+	var email = ""
+	var org = ""
+	var address = ""
+	let body = text.Slice(7, text.Len())
+	let parts = body.Split(";")
+	var i: I64 = 0
+	for i < parts.Len() {
+		let part = parts[i]
+		match part.IndexOf(":") {
+			.Some(c) => {
+				let k = part.Slice(0, c).ToAsciiUpper()
+				let v = part.Slice(c + 1, part.Len())
+				if k == "N" {
+					name = v
+				} else if k == "TEL" {
+					phone = v
+				} else if k == "EMAIL" {
+					email = v
+				} else if k == "ORG" {
+					org = v
+				} else if k == "ADR" {
+					address = v
+				}
+			}
+			.None => {}
+		}
+		i += 1
+	}
+	.Ok(ContactPayload{
+		name: name
+		phone: phone
+		email: email
+		org: org
+		address: address
+		isMeCard: true
+	})
+}
+
+/// Returns fixed data length for known GS1 Application Identifiers, or `-1` if variable length.
+@NoGC
+fun Gs1FixedLen(ai: String) -> I64 {
+	if ai == "00" { return 18 }
+	if ai == "01" || ai == "02" { return 14 }
+	if ai == "11" || ai == "12" || ai == "13" || ai == "15" || ai == "17" {
+		return 6
+	}
+	if ai == "20" { return 2 }
+	-1
+}
+
+/// Parses GS1 Application Identifiers from either parenthesized `(01)...(10)...` or raw FNC1/`\x1D` format.
+pub fun ParseGs1Ai(text: String) -> Gs1AiPayload ! BarcodeError {
+	let elements: List[Gs1Element] = []
+	var gtin = ""
+	var batch = ""
+	var expiry = ""
+	var serial = ""
+	var count = ""
+	let n = text.Len()
+	if n == 0 { return .Err(BarcodeError.Format("gs1: empty input")) }
+	if text.StartsWith("(") {
+		var pos: I64 = 0
+		for pos < n {
+			if text.ByteAt(pos) != b'(' {
+				return .Err(BarcodeError.Format("gs1: expected '(' at AI start"))
+			}
+			let rest = text.Slice(pos + 1, n)
+			let close = match rest.IndexOf(")") {
+				.Some(c) => pos + 1 + c
+				.None => return .Err(BarcodeError.Format("gs1: unclosed AI parenthesis"))
+			}
+			let ai = text.Slice(pos + 1, close)
+			let valStart = close + 1
+			var valEnd = n
+			let tail = text.Slice(valStart, n)
+			match tail.IndexOf("(") {
+				.Some(nextParen) => valEnd = valStart + nextParen
+				.None => {}
+			}
+			let val = text.Slice(valStart, valEnd)
+			elements.Push(Gs1Element{ ai: ai; value: val })
+			if ai == "01" {
+				gtin = val
+			} else if ai == "10" {
+				batch = val
+			} else if ai == "17" {
+				expiry = val
+			} else if ai == "21" {
+				serial = val
+			} else if ai == "30" {
+				count = val
+			}
+			pos = valEnd
+		}
+	} else {
+		var pos: I64 = 0
+		for pos < n {
+			if text.ByteAt(pos) == 0x1Du8 {
+				pos += 1
+				continue
+			}
+			if pos + 2 > n { return .Err(BarcodeError.Format("gs1: truncated AI code")) }
+			let ai = text.Slice(pos, pos + 2)
+			pos += 2
+			let fixedLen = Gs1FixedLen(ai)
+			var val = ""
+			if fixedLen > 0 {
+				if pos + fixedLen > n {
+					return .Err(BarcodeError.Format("gs1: truncated fixed-length AI value"))
+				}
+				val = text.Slice(pos, pos + fixedLen)
+				pos += fixedLen
+			} else {
+				var end = pos
+				for end < n && text.ByteAt(end) != 0x1Du8 {
+					end += 1
+				}
+				val = text.Slice(pos, end)
+				pos = end
+			}
+			elements.Push(Gs1Element{ ai: ai; value: val })
+			if ai == "01" {
+				gtin = val
+			} else if ai == "10" {
+				batch = val
+			} else if ai == "17" {
+				expiry = val
+			} else if ai == "21" {
+				serial = val
+			} else if ai == "30" {
+				count = val
+			}
+		}
+	}
+	if elements.Len() == 0 {
+		return .Err(BarcodeError.Format("gs1: no valid AI elements found"))
+	}
+	.Ok(Gs1AiPayload{
+		gtin: gtin
+		batch: batch
+		expiry: expiry
+		serial: serial
+		count: count
+		elements: elements
+	})
+}
