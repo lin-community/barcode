@@ -106,12 +106,18 @@ pub fun ParseMeCard(text: String) -> ContactPayload ! BarcodeError {
 /// Returns fixed data length for known GS1 Application Identifiers, or `-1` if variable length.
 @NoGC
 fun Gs1FixedLen(ai: String) -> I64 {
-	if ai == "00" { return 18 }
-	if ai == "01" || ai == "02" { return 14 }
+	if ai == "00" {
+		return 18
+	}
+	if ai == "01" || ai == "02" {
+		return 14
+	}
 	if ai == "11" || ai == "12" || ai == "13" || ai == "15" || ai == "17" {
 		return 6
 	}
-	if ai == "20" { return 2 }
+	if ai == "20" {
+		return 2
+	}
 	-1
 }
 
@@ -124,7 +130,9 @@ pub fun ParseGs1Ai(text: String) -> Gs1AiPayload ! BarcodeError {
 	var serial = ""
 	var count = ""
 	let n = text.Len()
-	if n == 0 { return .Err(BarcodeError.Format("gs1: empty input")) }
+	if n == 0 {
+		return .Err(BarcodeError.Format("gs1: empty input"))
+	}
 	if text.StartsWith("(") {
 		var pos: I64 = 0
 		for pos < n {
@@ -166,7 +174,9 @@ pub fun ParseGs1Ai(text: String) -> Gs1AiPayload ! BarcodeError {
 				pos += 1
 				continue
 			}
-			if pos + 2 > n { return .Err(BarcodeError.Format("gs1: truncated AI code")) }
+			if pos + 2 > n {
+				return .Err(BarcodeError.Format("gs1: truncated AI code"))
+			}
 			let ai = text.Slice(pos, pos + 2)
 			pos += 2
 			let fixedLen = Gs1FixedLen(ai)

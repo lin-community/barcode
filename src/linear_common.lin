@@ -29,7 +29,9 @@ pub fun ExtractRowRuns(m: BitMatrix, y: I64, var runs: List[I32], var starts: Li
 	runs.Clear()
 	starts.Clear()
 	let w = m.width
-	if y < 0 || y >= m.height || w <= 0 { return }
+	if y < 0 || y >= m.height || w <= 0 {
+		return
+	}
 	let rowOff = y * w
 	var curDark = m.bits[rowOff] != 0u8
 	if curDark {
@@ -55,12 +57,20 @@ pub fun ExtractRowRuns(m: BitMatrix, y: I64, var runs: List[I32], var starts: Li
 
 /// Reverses `runs` (and adjusts `starts` logically) in-place while preserving the
 /// even=light / odd=dark invariant (prepends/strips a 0-length white run as needed).
-pub fun BuildReversedRuns(runs: Slice[I32], starts: Slice[I32], width: I64, var revRuns: List[I32], var revStarts: List[I32]) {
+pub fun BuildReversedRuns(
+	runs: Slice[I32],
+	starts: Slice[I32],
+	width: I64,
+	var revRuns: List[I32],
+	var revStarts: List[I32],
+) {
 	revRuns.Clear()
 	revStarts.Clear()
 	let n = runs.Len()
-	if n == 0 { return }
-	let lastIsDark = n - 1 & 1 == 1
+	if n == 0 {
+		return
+	}
+	let lastIsDark = (n - 1 & 1) == 1
 	if lastIsDark {
 		revRuns.Push(0i32)
 		revStarts.Push(0i32)
@@ -79,35 +89,46 @@ pub fun BuildReversedRuns(runs: Slice[I32], starts: Slice[I32], width: I64, var 
 /// Computes ZXing-style normalized variance between `runs[off..off+patLen]` and `pattern`.
 /// Returns scaled error in `[0, maxAvgVariance]` (lower is better), or `-1` on mismatch.
 @NoGC
-pub fun PatternDistance(runs: Slice[I32], off: I64, pattern: Slice[U8], patLen: I64, maxAvgVar: F64, maxIndVar: F64) -> F64 {
-	if off < 0 || off + patLen > runs.Len() { return -1.0 }
+pub fun PatternDistance(
+	runs: Slice[I32],
+	off: I64,
+	pattern: Slice[U8],
+	patLen: I64,
+	maxAvgVar: F64,
+	maxIndVar: F64,
+) -> F64 {
+	if off < 0 || off + patLen > runs.Len() {
+		return -1.0
+	}
 	var total: I64 = 0
 	var patSum: I64 = 0
 	var i: I64 = 0
 	for i < patLen {
 		let r = runs[off + i] as I64
-		if r <= 0 { return -1.0 }
+		if r <= 0 {
+			return -1.0
+		}
 		total += r
 		patSum += pattern[i] as I64
 		i += 1
 	}
-	if total < patSum || patSum <= 0 { return -1.0 }
+	if total < patSum || patSum <= 0 {
+		return -1.0
+	}
 	let unit = total as F64 / patSum as F64
 	let maxIndScaled = maxIndVar * unit
 	var totalVar: F64 = 0.0
 	i = 0
 	for i < patLen {
 		let diff = math.Abs(runs[off + i] as F64 - pattern[i] as F64 * unit)
-		if diff > maxIndScaled { return -1.0 }
+		if diff > maxIndScaled {
+			return -1.0
+		}
 		totalVar += diff
 		i += 1
 	}
 	let avgVar = totalVar / total as F64
-	if avgVar > maxAvgVar {
-		-1.0
-	} else {
-		avgVar
-	}
+	if avgVar > maxAvgVar { -1.0 } else { avgVar }
 }
 
 /// Returns total pixel width of `runs[off..off+count]`.
@@ -123,7 +144,16 @@ pub fun SumRuns(runs: Slice[I32], off: I64, count: I64) -> I64 {
 }
 
 /// Computes `ScanResult` for a decoded 1D symbol with endpoint coordinates.
-pub fun MakeLinearResult(format: BarcodeFormat, text: String, y: I64, x0: I64, x1: I64, reversed: Bool, imgWidth: I64, parsePayload: Bool) -> ScanResult {
+pub fun MakeLinearResult(
+	format: BarcodeFormat,
+	text: String,
+	y: I64,
+	x0: I64,
+	x1: I64,
+	reversed: Bool,
+	imgWidth: I64,
+	parsePayload: Bool,
+) -> ScanResult {
 	let sx0 = if reversed { imgWidth - 1 - x1 } else { x0 }
 	let sx1 = if reversed { imgWidth - 1 - x0 } else { x1 }
 	let bytes = List[U8].WithCapacity(text.Len())
@@ -133,7 +163,11 @@ pub fun MakeLinearResult(format: BarcodeFormat, text: String, y: I64, x0: I64, x
 		bytes.Push(tb[i])
 		i += 1
 	}
-	let parsed: ?ParsedPayload = if parsePayload { ParsePayload(text) } else { .None }
+	let parsed: ?ParsedPayload = if parsePayload {
+		ParsePayload(text)
+	} else {
+		.None
+	}
 	ScanResult{
 		format: format
 		text: text
@@ -179,9 +213,21 @@ pub struct VoteEntry {
 
 /// Records a decoded 1D row hit into the voting table.
 pub fun RecordVote(var votes: List[VoteEntry], res: ScanResult) {
-	let y = if res.points.Len() >= 1 { res.points[0].y as I64 } else { 0 }
-	let x0 = if res.points.Len() >= 2 { res.points[0].x as I64 } else { 0 }
-	let x1 = if res.points.Len() >= 2 { res.points[1].x as I64 } else { 0 }
+	let y = if res.points.Len() >= 1 {
+		res.points[0].y as I64
+	} else {
+		0
+	}
+	let x0 = if res.points.Len() >= 2 {
+		res.points[0].x as I64
+	} else {
+		0
+	}
+	let x1 = if res.points.Len() >= 2 {
+		res.points[1].x as I64
+	} else {
+		0
+	}
 	var i: I64 = 0
 	for i < votes.Len() {
 		let v = votes[i]

@@ -10,7 +10,7 @@ fun BenchRgbaToLumaAndBinarize720p(b: ^testing.Bench) {
 	let rgba = NewZeroU8(stride * h)
 	var i: I64 = 0
 	for i < rgba.Len() {
-		let v = (i >> 4 & 0xFF) as U8
+		let v = ((i >> 4) & 0xFF) as U8
 		rgba[i] = v
 		rgba[i + 1] = 255u8 - v
 		rgba[i + 2] = v
@@ -18,7 +18,7 @@ fun BenchRgbaToLumaAndBinarize720p(b: ^testing.Bench) {
 		i += 4
 	}
 	b.SetBytes(stride * h)
-	b.Iter(() => {
+	b.Iter { =>
 		match RgbaToLuma(rgba.AsSlice(), w, h, stride) {
 			.Ok(luma) => {
 				let li = LumaImage{
@@ -34,7 +34,7 @@ fun BenchRgbaToLumaAndBinarize720p(b: ^testing.Bench) {
 			}
 			.Err(_) => {}
 		}
-	})
+	}
 }
 
 @Bench
@@ -65,12 +65,12 @@ fun BenchQrV4Decode(b: ^testing.Bench) {
 	}
 	let opts = DecodeOptions.Default()
 	b.SetBytes(luma.Len())
-	b.Iter(() => {
+	b.Iter { =>
 		match DecodeLuma(li, opts) {
 			.Ok(res) => b.Keep(res.text.Len())
 			.Err(_) => {}
 		}
-	})
+	}
 }
 
 @Bench
@@ -100,12 +100,12 @@ fun BenchCode128Decode(b: ^testing.Bench) {
 	}
 	let opts = DecodeOptions.Default()
 	b.SetBytes(luma.Len())
-	b.Iter(() => {
+	b.Iter { =>
 		match DecodeLuma(li, opts) {
 			.Ok(res) => b.Keep(res.text.Len())
 			.Err(_) => {}
 		}
-	})
+	}
 }
 
 @Bench
@@ -131,7 +131,7 @@ fun BenchRsCorrectQrBlock(b: ^testing.Bench) {
 		i += 1
 	}
 	b.SetBytes(128)
-	b.Iter(() => {
+	b.Iter { =>
 		var blk = List[U8].WithCapacity(128)
 		var k: I64 = 0
 		for k < 128 {
@@ -148,5 +148,5 @@ fun BenchRsCorrectQrBlock(b: ^testing.Bench) {
 			.Ok(cnt) => b.Keep(cnt)
 			.Err(_) => {}
 		}
-	})
+	}
 }

@@ -25,10 +25,14 @@ pub struct QrQuad {
 @NoGC
 fun CheckRatio11311(c0: I64, c1: I64, c2: I64, c3: I64, c4: I64) -> Bool {
 	let total = c0 + c1 + c2 + c3 + c4
-	if total < 7 { return false }
+	if total < 7 {
+		return false
+	}
 	let modSize = total as F64 / 7.0
 	let maxVar = modSize * 0.65
-	math.Abs(c0 as F64 - modSize) < maxVar && math.Abs(c1 as F64 - modSize) < maxVar && math.Abs(c2 as F64 - 3.0 * modSize) < maxVar * 2.2 && math.Abs(c3 as F64 - modSize) < maxVar && math.Abs(c4 as F64 - modSize) < maxVar
+	math.Abs(c0 as F64 - modSize) < maxVar && math.Abs(c1 as F64 - modSize) < maxVar &&
+		math.Abs(c2 as F64 - 3.0 * modSize) < maxVar * 2.2 &&
+		math.Abs(c3 as F64 - modSize) < maxVar && math.Abs(c4 as F64 - modSize) < maxVar
 }
 
 @NoGC
@@ -49,37 +53,53 @@ fun CrossCheckVertical(m: BitMatrix, startI: I64, centerJ: I64, maxCount: I64, o
 		s2 += 1
 		i -= 1
 	}
-	if i < 0 { return -1.0 }
+	if i < 0 {
+		return -1.0
+	}
 	for i >= 0 && !MatrixGet(m, centerJ, i) && s1 <= maxCount {
 		s1 += 1
 		i -= 1
 	}
-	if i < 0 || s1 > maxCount { return -1.0 }
+	if i < 0 || s1 > maxCount {
+		return -1.0
+	}
 	for i >= 0 && MatrixGet(m, centerJ, i) && s0 <= maxCount {
 		s0 += 1
 		i -= 1
 	}
-	if s0 > maxCount { return -1.0 }
+	if s0 > maxCount {
+		return -1.0
+	}
 
 	i = startI + 1
 	for i < maxI && MatrixGet(m, centerJ, i) {
 		s2 += 1
 		i += 1
 	}
-	if i == maxI { return -1.0 }
+	if i == maxI {
+		return -1.0
+	}
 	for i < maxI && !MatrixGet(m, centerJ, i) && s3 < maxCount {
 		s3 += 1
 		i += 1
 	}
-	if i == maxI || s3 >= maxCount { return -1.0 }
+	if i == maxI || s3 >= maxCount {
+		return -1.0
+	}
 	for i < maxI && MatrixGet(m, centerJ, i) && s4 < maxCount {
 		s4 += 1
 		i += 1
 	}
-	if s4 >= maxCount { return -1.0 }
+	if s4 >= maxCount {
+		return -1.0
+	}
 	let total = s0 + s1 + s2 + s3 + s4
-	if 5 * math.AbsI64(total - origTotal) >= 3 * origTotal { return -1.0 }
-	if !CheckRatio11311(s0, s1, s2, s3, s4) { return -1.0 }
+	if 5 * math.AbsI64(total - origTotal) >= 3 * origTotal {
+		return -1.0
+	}
+	if !CheckRatio11311(s0, s1, s2, s3, s4) {
+		return -1.0
+	}
 	CenterFromEnd(s0, s1, s2, s3, s4, i)
 }
 
@@ -96,37 +116,53 @@ fun CrossCheckHorizontal(m: BitMatrix, startJ: I64, centerI: I64, maxCount: I64,
 		s2 += 1
 		j -= 1
 	}
-	if j < 0 { return -1.0 }
+	if j < 0 {
+		return -1.0
+	}
 	for j >= 0 && !MatrixGet(m, j, centerI) && s1 <= maxCount {
 		s1 += 1
 		j -= 1
 	}
-	if j < 0 || s1 > maxCount { return -1.0 }
+	if j < 0 || s1 > maxCount {
+		return -1.0
+	}
 	for j >= 0 && MatrixGet(m, j, centerI) && s0 <= maxCount {
 		s0 += 1
 		j -= 1
 	}
-	if s0 > maxCount { return -1.0 }
+	if s0 > maxCount {
+		return -1.0
+	}
 
 	j = startJ + 1
 	for j < maxJ && MatrixGet(m, j, centerI) {
 		s2 += 1
 		j += 1
 	}
-	if j == maxJ { return -1.0 }
+	if j == maxJ {
+		return -1.0
+	}
 	for j < maxJ && !MatrixGet(m, j, centerI) && s3 < maxCount {
 		s3 += 1
 		j += 1
 	}
-	if j == maxJ || s3 >= maxCount { return -1.0 }
+	if j == maxJ || s3 >= maxCount {
+		return -1.0
+	}
 	for j < maxJ && MatrixGet(m, j, centerI) && s4 < maxCount {
 		s4 += 1
 		j += 1
 	}
-	if s4 >= maxCount { return -1.0 }
+	if s4 >= maxCount {
+		return -1.0
+	}
 	let total = s0 + s1 + s2 + s3 + s4
-	if 5 * math.AbsI64(total - origTotal) >= 3 * origTotal { return -1.0 }
-	if !CheckRatio11311(s0, s1, s2, s3, s4) { return -1.0 }
+	if 5 * math.AbsI64(total - origTotal) >= 3 * origTotal {
+		return -1.0
+	}
+	if !CheckRatio11311(s0, s1, s2, s3, s4) {
+		return -1.0
+	}
 	CenterFromEnd(s0, s1, s2, s3, s4, j)
 }
 
@@ -134,8 +170,13 @@ fun MergeCandidate(var list: List[FinderPattern], cx: F64, cy: F64, modSize: F64
 	var i: I64 = 0
 	for i < list.Len() {
 		let p = list[i]
-		let distMax = if modSize > p.moduleSize { modSize } else { p.moduleSize }
-		if math.Abs(cy - p.y) <= distMax * 2.0 && math.Abs(cx - p.x) <= distMax * 2.0 && math.Abs(modSize - p.moduleSize) <= distMax * 1.2 {
+		let distMax = if modSize > p.moduleSize {
+			modSize
+		} else {
+			p.moduleSize
+		}
+		if math.Abs(cy - p.y) <= distMax * 2.0 && math.Abs(cx - p.x) <= distMax * 2.0 &&
+				math.Abs(modSize - p.moduleSize) <= distMax * 1.2 {
 			let c = p.count + 1
 			list[i] = FinderPattern{
 				x: (p.x * p.count as F64 + cx) / c as F64
@@ -181,7 +222,7 @@ pub fun FindFinderPatterns(m: BitMatrix, tryHarder: Bool) -> List[FinderPattern]
 		var j: I64 = 0
 		for j < maxJ {
 			if MatrixGet(m, j, i) {
-				if state & 1 == 1 {
+				if (state & 1) == 1 {
 					state += 1
 				}
 				match state {
@@ -190,7 +231,7 @@ pub fun FindFinderPatterns(m: BitMatrix, tryHarder: Bool) -> List[FinderPattern]
 					_ => c4 += 1
 				}
 			} else {
-				if state & 1 == 0 {
+				if (state & 1) == 0 {
 					if state == 4 {
 						if CheckRatio11311(c0, c1, c2, c3, c4) {
 							let total = c0 + c1 + c2 + c3 + c4
@@ -247,11 +288,7 @@ pub fun FindFinderPatterns(m: BitMatrix, tryHarder: Bool) -> List[FinderPattern]
 		}
 		k += 1
 	}
-	if strong.Len() >= 3 {
-		strong
-	} else {
-		patterns
-	}
+	if strong.Len() >= 3 { strong } else { patterns }
 }
 
 @NoGC
@@ -348,7 +385,10 @@ pub fun FindAlignmentNear(m: BitMatrix, estX: F64, estY: F64, modSize: F64, sear
 					c1 += 1
 				} else if state == 2 {
 					let avg = (c0 + c1 + c2) as F64 / 3.0
-					if math.Abs(avg - modSize) <= modSize * 0.65 && math.Abs(c0 as F64 - avg) <= avg * 0.65 && math.Abs(c1 as F64 - avg) <= avg * 0.65 && math.Abs(c2 as F64 - avg) <= avg * 0.65 {
+					if math.Abs(avg - modSize) <= modSize * 0.65 &&
+							math.Abs(c0 as F64 - avg) <= avg * 0.65 &&
+							math.Abs(c1 as F64 - avg) <= avg * 0.65 &&
+							math.Abs(c2 as F64 - avg) <= avg * 0.65 {
 						let fx = (x - c2) as F64 - c1 as F64 * 0.5
 						let ix = fx as I64
 						// Verify vertical LIGHT-DARK-LIGHT and outer DARK border ring.
@@ -377,7 +417,8 @@ pub fun FindAlignmentNear(m: BitMatrix, estX: F64, estY: F64, modSize: F64, sear
 							}
 							let botDark = vy <= y1 && MatrixGet(m, ix, vy)
 							let vAvg = (vTopL + vMid + vBotL) as F64 / 3.0
-							if topDark && botDark && vTopL > 0 && vBotL > 0 && math.Abs(vAvg - modSize) <= modSize * 0.65 {
+							if topDark && botDark && vTopL > 0 && vBotL > 0 &&
+									math.Abs(vAvg - modSize) <= modSize * 0.65 {
 								let fy = (vy - vBotL) as F64 - vMid as F64 * 0.5
 								let d = Dist2(fx, fy, estX, estY)
 								if d < bestScore {
@@ -409,7 +450,9 @@ pub fun FindAlignmentNear(m: BitMatrix, estX: F64, estY: F64, modSize: F64, sear
 @NoGC
 pub fun EstimateQrDimension(tl: FinderPattern, tr: FinderPattern, bl: FinderPattern) -> I64 {
 	let modSize = (tl.moduleSize + tr.moduleSize + bl.moduleSize) / 3.0
-	if modSize < 0.5 { return 0 }
+	if modSize < 0.5 {
+		return 0
+	}
 	let topDist = math.Sqrt(Dist2(tl.x, tl.y, tr.x, tr.y)) / modSize
 	let leftDist = math.Sqrt(Dist2(tl.x, tl.y, bl.x, bl.y)) / modSize
 	var dim = ((topDist + leftDist) * 0.5 + 0.5) as I64 + 7
@@ -424,14 +467,18 @@ pub fun EstimateQrDimension(tl: FinderPattern, tr: FinderPattern, bl: FinderPatt
 	if dim < 21 {
 		dim = 21
 	}
-	if dim > 177 { return 0 }
+	if dim > 177 {
+		return 0
+	}
 	dim
 }
 
 /// Samples a `dimension x dimension` QR bit grid from `src` using perspective homography.
 pub fun SampleQrGrid(src: BitMatrix, quad: QrQuad) -> ?BitMatrix {
 	let dim = quad.dimension
-	if dim < 21 || dim > 177 || (dim - 17) % 4 != 0 { return .None }
+	if dim < 21 || dim > 177 || (dim - 17) % 4 != 0 {
+		return .None
+	}
 	let srcX = dim as F64 - 3.5
 	let modSize = (quad.tl.moduleSize + quad.tr.moduleSize + quad.bl.moduleSize) / 3.0
 	var alignX = dim as F64 - 3.5
@@ -458,7 +505,24 @@ pub fun SampleQrGrid(src: BitMatrix, quad: QrQuad) -> ?BitMatrix {
 		}
 	}
 
-	let h = Homography.QuadToQuad(3.5, 3.5, srcX, 3.5, alignX, alignY, 3.5, srcX, quad.tl.x, quad.tl.y, quad.tr.x, quad.tr.y, px3, py3, quad.bl.x, quad.bl.y)
+	let h = Homography.QuadToQuad(
+		3.5,
+		3.5,
+		srcX,
+		3.5,
+		alignX,
+		alignY,
+		3.5,
+		srcX,
+		quad.tl.x,
+		quad.tl.y,
+		quad.tr.x,
+		quad.tr.y,
+		px3,
+		py3,
+		quad.bl.x,
+		quad.bl.y,
+	)
 	var grid = NewBitMatrix(dim, dim)
 	var y: I64 = 0
 	for y < dim {
@@ -483,7 +547,24 @@ pub fun SampleQrGrid(src: BitMatrix, quad: QrQuad) -> ?BitMatrix {
 
 /// Computes the 4 outer corner `Point`s of a QR symbol given its ordered finder triplet.
 pub fun ComputeQrCorners(tl: FinderPattern, tr: FinderPattern, bl: FinderPattern, dim: I64) -> List[Point] {
-	let h = Homography.QuadToQuad(3.5, 3.5, dim as F64 - 3.5, 3.5, dim as F64 - 3.5, dim as F64 - 3.5, 3.5, dim as F64 - 3.5, tl.x, tl.y, tr.x, tr.y, tr.x - tl.x + bl.x, tr.y - tl.y + bl.y, bl.x, bl.y)
+	let h = Homography.QuadToQuad(
+		3.5,
+		3.5,
+		dim as F64 - 3.5,
+		3.5,
+		dim as F64 - 3.5,
+		dim as F64 - 3.5,
+		3.5,
+		dim as F64 - 3.5,
+		tl.x,
+		tl.y,
+		tr.x,
+		tr.y,
+		tr.x - tl.x + bl.x,
+		tr.y - tl.y + bl.y,
+		bl.x,
+		bl.y,
+	)
 	let d = dim as F64
 	let c0 = h.Transform(0.0, 0.0)
 	let c1 = h.Transform(d, 0.0)

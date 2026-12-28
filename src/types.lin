@@ -428,10 +428,14 @@ def DecodeOptions {
 	/// Returns true if `fmt` is enabled by `self.formats` (empty list enables all Phase 1 formats).
 	pub fun AllowsFormat(self, fmt: BarcodeFormat) -> Bool {
 		let n = self.formats.Len()
-		if n == 0 { return true }
+		if n == 0 {
+			return true
+		}
 		var i: I64 = 0
 		for i < n {
-			if self.formats[i] == fmt { return true }
+			if self.formats[i] == fmt {
+				return true
+			}
 			i += 1
 		}
 		false
@@ -439,8 +443,14 @@ def DecodeOptions {
 
 	/// Returns true if any 1D linear barcode format is enabled.
 	pub fun AllowsAny1D(self) -> Bool {
-		if self.formats.Len() == 0 { return true }
-		self.AllowsFormat(.Ean13) || self.AllowsFormat(.Ean8) || self.AllowsFormat(.UpcA) || self.AllowsFormat(.UpcE) || self.AllowsFormat(.Code128) || self.AllowsFormat(.Gs1_128) || self.AllowsFormat(.Code39) || self.AllowsFormat(.Code93) || self.AllowsFormat(.Itf) || self.AllowsFormat(.Itf14) || self.AllowsFormat(.Codabar)
+		if self.formats.Len() == 0 {
+			return true
+		}
+		self.AllowsFormat(.Ean13) || self.AllowsFormat(.Ean8) || self.AllowsFormat(.UpcA) ||
+			self.AllowsFormat(.UpcE) || self.AllowsFormat(.Code128) ||
+			self.AllowsFormat(.Gs1_128) || self.AllowsFormat(.Code39) ||
+			self.AllowsFormat(.Code93) || self.AllowsFormat(.Itf) || self.AllowsFormat(.Itf14) ||
+			self.AllowsFormat(.Codabar)
 	}
 }
 
@@ -463,7 +473,15 @@ def QrEncodeOptions {
 	}
 }
 
-const ZERO_CHUNK_128: Slice[U8] = [0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8]
+const ZERO_CHUNK_128: Slice[U8] = [
+	0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8,
+	0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8,
+	0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8,
+	0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8,
+	0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8,
+	0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8,
+	0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8,
+]
 
 /// Allocates a zero-filled `List[U8]` of `n` bytes using non-aliasing `.rodata` chunk copies.
 pub fun NewZeroU8(n: I64) -> List[U8] {
@@ -550,9 +568,5 @@ pub fun ValidateMaxResults(maxResults: I64) -> I64 ! BarcodeError {
 /// Helper converting `List[U8]` to UTF-8 `String` when valid, or `.None`.
 pub fun BytesToValidUtf8(bytes: Slice[U8]) -> ?String {
 	let s = String.FromBytes(bytes)
-	if s.IsValidUtf8() {
-		.Some(s)
-	} else {
-		.None
-	}
+	if s.IsValidUtf8() { .Some(s) } else { .None }
 }

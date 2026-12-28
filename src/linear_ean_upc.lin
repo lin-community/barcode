@@ -5,7 +5,11 @@ const EAN_MIDDLE: Slice[U8] = [1u8, 1u8, 1u8, 1u8, 1u8]
 const UPCE_END: Slice[U8] = [1u8, 1u8, 1u8, 1u8, 1u8, 1u8]
 
 // 10 digits x 4 run widths (sum = 7 each) for L-code (odd parity). G-code is reversed L-code.
-const EAN_L_PATTERNS: Slice[U8] = [3u8, 2u8, 1u8, 1u8, 2u8, 2u8, 2u8, 1u8, 2u8, 1u8, 2u8, 2u8, 1u8, 4u8, 1u8, 1u8, 1u8, 1u8, 3u8, 2u8, 1u8, 2u8, 3u8, 1u8, 1u8, 1u8, 1u8, 4u8, 1u8, 3u8, 1u8, 2u8, 1u8, 2u8, 1u8, 3u8, 3u8, 1u8, 1u8, 2u8]
+const EAN_L_PATTERNS: Slice[U8] = [
+	3u8, 2u8, 1u8, 1u8, 2u8, 2u8, 2u8, 1u8, 2u8, 1u8, 2u8, 2u8, 1u8, 4u8, 1u8, 1u8, 1u8, 1u8, 3u8,
+	2u8, 1u8, 2u8, 3u8, 1u8, 1u8, 1u8, 1u8, 4u8, 1u8, 3u8, 1u8, 2u8, 1u8, 2u8, 1u8, 3u8, 3u8, 1u8,
+	1u8, 2u8,
+]
 
 // 0
 // 1
@@ -19,10 +23,15 @@ const EAN_L_PATTERNS: Slice[U8] = [3u8, 2u8, 1u8, 1u8, 2u8, 2u8, 2u8, 1u8, 2u8, 
 // 9
 
 // Bitmask for EAN-13 first-digit L(0)/G(1) parity across the left 6 digits (bit 5 = digit 0).
-const EAN13_FIRST_DIGIT_MASKS: Slice[U8] = [0x00u8, 0x0Bu8, 0x0Du8, 0x0Eu8, 0x13u8, 0x19u8, 0x1Cu8, 0x15u8, 0x16u8, 0x1Au8]
+const EAN13_FIRST_DIGIT_MASKS: Slice[U8] = [
+	0x00u8, 0x0Bu8, 0x0Du8, 0x0Eu8, 0x13u8, 0x19u8, 0x1Cu8, 0x15u8, 0x16u8, 0x1Au8,
+]
 
 // Parity bitmasks for UPC-E (number system 0 in entries 0..9, number system 1 in entries 10..19).
-const UPCE_CHECK_MASKS: Slice[U8] = [0x38u8, 0x34u8, 0x32u8, 0x31u8, 0x2Cu8, 0x26u8, 0x23u8, 0x2Au8, 0x29u8, 0x25u8, 0x07u8, 0x0Bu8, 0x0Du8, 0x0Eu8, 0x13u8, 0x19u8, 0x1Cu8, 0x15u8, 0x16u8, 0x1Au8]
+const UPCE_CHECK_MASKS: Slice[U8] = [
+	0x38u8, 0x34u8, 0x32u8, 0x31u8, 0x2Cu8, 0x26u8, 0x23u8, 0x2Au8, 0x29u8, 0x25u8, 0x07u8, 0x0Bu8,
+	0x0Du8, 0x0Eu8, 0x13u8, 0x19u8, 0x1Cu8, 0x15u8, 0x16u8, 0x1Au8,
+]
 
 /// Computes the standard GS1 Modulo-10 check digit for a numeric digit string (without check digit).
 pub fun ComputeMod10CheckDigit(digits: Slice[U8]) -> I64 {
@@ -42,10 +51,14 @@ pub fun ComputeMod10CheckDigit(digits: Slice[U8]) -> I64 {
 /// Validates that `digits` contains only ASCII `'0'..'9'` and satisfies GS1 Mod-10 checksum.
 pub fun VerifyMod10(digits: Slice[U8]) -> Bool {
 	let n = digits.Len()
-	if n < 2 { return false }
+	if n < 2 {
+		return false
+	}
 	var i: I64 = 0
 	for i < n {
-		if digits[i] < b'0' || digits[i] > b'9' { return false }
+		if digits[i] < b'0' || digits[i] > b'9' {
+			return false
+		}
 		i += 1
 	}
 	let expected = ComputeMod10CheckDigit(digits[0..n - 1])
@@ -144,7 +157,12 @@ fun AppendEanDigit(var mods: List[Bool], digit: I64, isG: Bool, startDark: Bool)
 	}
 }
 
-fun NormalizeDigits(input: String, expectedNoCheck: I64, expectedWithCheck: I64, label: String) -> List[U8] ! BarcodeError {
+fun NormalizeDigits(
+	input: String,
+	expectedNoCheck: I64,
+	expectedWithCheck: I64,
+	label: String,
+) -> List[U8] ! BarcodeError {
 	let b = input.Bytes()
 	let n = b.Len()
 	if n != expectedNoCheck && n != expectedWithCheck {
@@ -179,7 +197,7 @@ pub fun EncodeEan13(input: String) -> LinearCode ! BarcodeError {
 	AppendPattern(var mods, EAN_START_END, true)
 	var i: I64 = 1
 	for i <= 6 {
-		let isG = mask >> 6 - i & 1 != 0
+		let isG = ((mask >> (6 - i)) & 1) != 0
 		AppendEanDigit(var mods, (digits[i] - b'0') as I64, isG, false)
 		i += 1
 	}
@@ -258,7 +276,7 @@ pub fun EncodeUpcE(input: String) -> LinearCode ! BarcodeError {
 	AppendPattern(var mods, EAN_START_END, true)
 	var i: I64 = 1
 	for i <= 6 {
-		let isG = mask >> 6 - i & 1 != 0
+		let isG = ((mask >> (6 - i)) & 1) != 0
 		AppendEanDigit(var mods, (b[i] - b'0') as I64, isG, false)
 		i += 1
 	}
@@ -304,20 +322,31 @@ fun MatchEanDigit(runs: Slice[I32], off: I64, allowG: Bool) -> EanDigitMatch {
 
 @NoGC
 fun HasQuietZoneBefore(runs: Slice[I32], startRun: I64, guardWidth: I64) -> Bool {
-	if startRun <= 0 { return false }
+	if startRun <= 0 {
+		return false
+	}
 	let qz = runs[startRun - 1] as I64
 	// Guard is 3 modules; quiet zone should be >= ~2 modules (or clipped margin with >= 1.5x).
 	qz * 2 >= guardWidth
 }
 
 /// Attempts to decode an EAN-13, UPC-A, EAN-8, or UPC-E symbol from a single row run array.
-pub fun DecodeEanUpcRow(runs: Slice[I32], starts: Slice[I32], y: I64, imgWidth: I64, reversed: Bool, opts: DecodeOptions) -> ?ScanResult {
+pub fun DecodeEanUpcRow(
+	runs: Slice[I32],
+	starts: Slice[I32],
+	y: I64,
+	imgWidth: I64,
+	reversed: Bool,
+	opts: DecodeOptions,
+) -> ?ScanResult {
 	let n = runs.Len()
 	let wantEan13 = opts.AllowsFormat(.Ean13)
 	let wantUpcA = opts.AllowsFormat(.UpcA)
 	let wantEan8 = opts.AllowsFormat(.Ean8)
 	let wantUpcE = opts.AllowsFormat(.UpcE)
-	if !wantEan13 && !wantUpcA && !wantEan8 && !wantUpcE { return .None }
+	if !wantEan13 && !wantUpcA && !wantEan8 && !wantUpcE {
+		return .None
+	}
 	var start: I64 = 1 // Odd index => dark bar.
 	for start + 10 < n {
 		let sd = PatternDistance(runs, start, EAN_START_END, 3, 0.42, 0.70)
@@ -328,7 +357,8 @@ pub fun DecodeEanUpcRow(runs: Slice[I32], starts: Slice[I32], y: I64, imgWidth: 
 				// 1. Try EAN-13 / UPC-A (6 left + 5 middle + 6 right + 3 end = 59 runs total).
 				if (wantEan13 || wantUpcA) && start + 59 <= n {
 					let midOff = start + 3 + 24
-					if PatternDistance(runs, midOff, EAN_MIDDLE, 5, 0.42, 0.70) >= 0.0 && PatternDistance(runs, midOff + 5 + 24, EAN_START_END, 3, 0.42, 0.70) >= 0.0 {
+					if PatternDistance(runs, midOff, EAN_MIDDLE, 5, 0.42, 0.70) >= 0.0 &&
+							PatternDistance(runs, midOff + 5 + 24, EAN_START_END, 3, 0.42, 0.70) >= 0.0 {
 						let digits: List[U8] = [b'0']
 						var lgMask: I64 = 0
 						var ok = true
@@ -339,7 +369,7 @@ pub fun DecodeEanUpcRow(runs: Slice[I32], starts: Slice[I32], y: I64, imgWidth: 
 								ok = false
 							} else {
 								digits.Push(dm.digit as U8 + b'0')
-								lgMask = lgMask << 1 | (if dm.isG { 1 } else { 0 })
+								lgMask = (lgMask << 1) | (if dm.isG { 1 } else { 0 })
 							}
 							i += 1
 						}
@@ -390,7 +420,8 @@ pub fun DecodeEanUpcRow(runs: Slice[I32], starts: Slice[I32], y: I64, imgWidth: 
 				// 2. Try EAN-8 (4 left + 5 middle + 4 right + 3 end = 43 runs total).
 				if wantEan8 && start + 43 <= n {
 					let midOff = start + 3 + 16
-					if PatternDistance(runs, midOff, EAN_MIDDLE, 5, 0.42, 0.70) >= 0.0 && PatternDistance(runs, midOff + 5 + 16, EAN_START_END, 3, 0.42, 0.70) >= 0.0 {
+					if PatternDistance(runs, midOff, EAN_MIDDLE, 5, 0.42, 0.70) >= 0.0 &&
+							PatternDistance(runs, midOff + 5 + 16, EAN_START_END, 3, 0.42, 0.70) >= 0.0 {
 						let digits: List[U8] = []
 						var ok = true
 						var i: I64 = 0
@@ -438,7 +469,7 @@ pub fun DecodeEanUpcRow(runs: Slice[I32], starts: Slice[I32], y: I64, imgWidth: 
 								ok = false
 							} else {
 								body.Push(dm.digit as U8 + b'0')
-								lgMask = lgMask << 1 | (if dm.isG { 1 } else { 0 })
+								lgMask = (lgMask << 1) | (if dm.isG { 1 } else { 0 })
 							}
 							i += 1
 						}
@@ -462,7 +493,16 @@ pub fun DecodeEanUpcRow(runs: Slice[I32], starts: Slice[I32], y: I64, imgWidth: 
 											let x1 = starts[endRun] as I64 + runs[endRun] as I64
 											let qzAfterOk = endRun + 1 >= n || runs[endRun + 1] as I64 * 2 >= guardW
 											if qzAfterOk {
-												return .Some(MakeLinearResult(.UpcE, candStr, y, x0, x1, reversed, imgWidth, opts.parsePayload))
+												return .Some(MakeLinearResult(
+													.UpcE,
+													candStr,
+													y,
+													x0,
+													x1,
+													reversed,
+													imgWidth,
+													opts.parsePayload,
+												))
 											}
 										}
 										.Err(_) => {}

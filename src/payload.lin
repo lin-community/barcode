@@ -11,7 +11,9 @@ fun HasControlChars(s: String) -> Bool {
 	var i: I64 = 0
 	for i < b.Len() {
 		let c = b[i]
-		if c < 0x20u8 || c == 0x7Fu8 { return true }
+		if c < 0x20u8 || c == 0x7Fu8 {
+			return true
+		}
 		i += 1
 	}
 	false
@@ -39,7 +41,8 @@ pub fun EncodeWifi(auth: String, ssid: String, password: String, hidden: Bool) -
 		return .Err(BarcodeError.InvalidInput("wifi: control characters are not allowed"))
 	}
 	let normAuth = auth.Trim().ToAsciiUpper()
-	if normAuth != "WPA" && normAuth != "WPA2" && normAuth != "WPA3" && normAuth != "WEP" && normAuth != "NOPASS" && normAuth != "" {
+	if normAuth != "WPA" && normAuth != "WPA2" && normAuth != "WPA3" && normAuth != "WEP" &&
+			normAuth != "NOPASS" && normAuth != "" {
 		return .Err(BarcodeError.InvalidInput("wifi: unsupported authentication type"))
 	}
 	let sb = StringBuilder.New()
@@ -100,7 +103,9 @@ pub fun ParseWifi(text: String) -> WifiPayload ! BarcodeError {
 				i += 1
 			}
 		}
-		if !ended && val.Len() == 0 { break }
+		if !ended && val.Len() == 0 {
+			break
+		}
 		let vStr = String.FromBytes(val.AsSlice())
 		match key {
 			b'T' => auth = vStr
@@ -124,13 +129,13 @@ pub fun Crc16Ccitt(data: Slice[U8]) -> U16 {
 	var crc: U32 = 0xFFFFu32
 	var i: I64 = 0
 	for i < data.Len() {
-		crc = crc ^ data[i] as U32 << 8u32
+		crc = crc ^ ((data[i] as U32) << 8u32)
 		var b: I64 = 0
 		for b < 8 {
-			if crc & 0x8000u32 != 0u32 {
-				crc = (crc << 1u32 ^ 0x1021u32) & 0xFFFFu32
+			if (crc & 0x8000u32) != 0u32 {
+				crc = ((crc << 1u32) ^ 0x1021u32) & 0xFFFFu32
 			} else {
-				crc = crc << 1u32 & 0xFFFFu32
+				crc = (crc << 1u32) & 0xFFFFu32
 			}
 			b += 1
 		}
@@ -142,7 +147,10 @@ pub fun Crc16Ccitt(data: Slice[U8]) -> U16 {
 /// Formats a 16-bit CRC as 4 uppercase hex characters.
 pub fun FormatCrc16Hex(crc: U16) -> String {
 	let v = crc as I64
-	String.FromBytes([HEX_UPPER[v >> 12 & 0xF], HEX_UPPER[v >> 8 & 0xF], HEX_UPPER[v >> 4 & 0xF], HEX_UPPER[v & 0xF]])
+	String.FromBytes([
+		HEX_UPPER[(v >> 12) & 0xF], HEX_UPPER[(v >> 8) & 0xF], HEX_UPPER[(v >> 4) & 0xF],
+		HEX_UPPER[v & 0xF],
+	])
 }
 
 /// Encodes an EMVCo TLV string and appends tag `63` with computed CRC16-CCITT.
@@ -247,7 +255,9 @@ pub fun ParseEmvCo(text: String) -> EmvCoPayload ! BarcodeError {
 /// Validates RFC 4648 Base32 secret (ignoring optional `=` padding).
 pub fun IsValidBase32(s: String) -> Bool {
 	let b = s.Bytes()
-	if b.Len() == 0 { return false }
+	if b.Len() == 0 {
+		return false
+	}
 	var dataChars: I64 = 0
 	var seenPad = false
 	var i: I64 = 0
@@ -256,9 +266,13 @@ pub fun IsValidBase32(s: String) -> Bool {
 		if c == b'=' {
 			seenPad = true
 		} else {
-			if seenPad { return false }
-			let ok = c >= b'A' && c <= b'Z' || c >= b'a' && c <= b'z' || c >= b'2' && c <= b'7'
-			if !ok { return false }
+			if seenPad {
+				return false
+			}
+			let ok = (c >= b'A' && c <= b'Z') || (c >= b'a' && c <= b'z') || (c >= b'2' && c <= b'7')
+			if !ok {
+				return false
+			}
 			dataChars += 1
 		}
 		i += 1
@@ -439,7 +453,9 @@ pub fun ParsePayload(text: String) -> ?ParsedPayload {
 		let rest = text.Slice(7, text.Len())
 		return .Some(.Email(SimplePayload{ value: rest; extra: "" }))
 	}
-	if lower.StartsWith("tel:") { return .Some(.Tel(text.Slice(4, text.Len()))) }
+	if lower.StartsWith("tel:") {
+		return .Some(.Tel(text.Slice(4, text.Len())))
+	}
 	if lower.StartsWith("smsto:") || lower.StartsWith("sms:") {
 		let start = if lower.StartsWith("smsto:") { 6 } else { 4 }
 		let rest = text.Slice(start, text.Len())

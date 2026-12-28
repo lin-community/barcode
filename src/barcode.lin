@@ -22,7 +22,15 @@ pub fun Encode1D(format: BarcodeFormat, input: String) -> LinearCode ! BarcodeEr
 }
 
 /// Attempts all enabled 1D decoders on a single row run array (forward or reversed).
-fun TryDecode1DRow(runs: Slice[I32], starts: Slice[I32], y: I64, imgWidth: I64, reversed: Bool, opts: DecodeOptions, var out: List[ScanResult]) {
+fun TryDecode1DRow(
+	runs: Slice[I32],
+	starts: Slice[I32],
+	y: I64,
+	imgWidth: I64,
+	reversed: Bool,
+	opts: DecodeOptions,
+	var out: List[ScanResult],
+) {
 	match DecodeEanUpcRow(runs, starts, y, imgWidth, reversed, opts) {
 		.Some(r) => out.Push(r)
 		.None => {}
@@ -52,13 +60,11 @@ fun TryDecode1DRow(runs: Slice[I32], starts: Slice[I32], y: I64, imgWidth: I64, 
 /// Scans horizontal rows of `m` with bidirectional (forward + reverse) decoding and multi-row voting.
 pub fun DecodeMulti1DFromBits(m: BitMatrix, opts: DecodeOptions, maxOut: I64) -> List[ScanResult] {
 	let results: List[ScanResult] = []
-	if !opts.AllowsAny1D() || m.height <= 0 || m.width <= 0 { return results }
+	if !opts.AllowsAny1D() || m.height <= 0 || m.width <= 0 {
+		return results
+	}
 	let step = if opts.tryHarder {
-		if m.height > 128 {
-			4
-		} else {
-			2
-		}
+		if m.height > 128 { 4 } else { 2 }
 	} else {
 		if m.height > 320 {
 			8
@@ -162,7 +168,15 @@ fun RotPointToOrig(p: Point, rotCount: I64, origW: I64, origH: I64) -> Point {
 	Point{ x: x as F32; y: y as F32 }
 }
 
-fun DecodeMatrixPass(bits: BitMatrix, rotCount: I64, origW: I64, origH: I64, opts: DecodeOptions, maxOut: I64, var results: List[ScanResult]) {
+fun DecodeMatrixPass(
+	bits: BitMatrix,
+	rotCount: I64,
+	origW: I64,
+	origH: I64,
+	opts: DecodeOptions,
+	maxOut: I64,
+	var results: List[ScanResult],
+) {
 	if opts.AllowsFormat(.QrCode) && results.Len() < maxOut {
 		let qrHits = DecodeMultiQrFromBits(bits, opts, maxOut - results.Len())
 		var i: I64 = 0
@@ -238,7 +252,9 @@ pub fun DecodeMultiBits(bits: BitMatrix, opts: DecodeOptions) -> List[ScanResult
 		for r < 4 && results.Len() < maxOut {
 			cur = RotateBitMatrix90(cur)
 			DecodeMatrixPass(cur, r, bits.width, bits.height, opts, maxOut, var results)
-			if results.Len() > 0 && !opts.tryHarder { break }
+			if results.Len() > 0 && !opts.tryHarder {
+				break
+			}
 			r += 1
 		}
 	}

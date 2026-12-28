@@ -11,7 +11,42 @@ const C128_CODE_CODE_A: I64 = 101
 const C128_CODE_SHIFT: I64 = 98
 
 // 106 symbols x 6 widths (sum = 11 each); STOP (106) is [2,3,3,1,1,1,2] (sum = 13).
-const C128_PATTERNS: Slice[U8] = [2u8, 1u8, 2u8, 2u8, 2u8, 2u8, 2u8, 2u8, 2u8, 1u8, 2u8, 2u8, 2u8, 2u8, 2u8, 2u8, 2u8, 1u8, 1u8, 2u8, 1u8, 2u8, 2u8, 3u8, 1u8, 2u8, 1u8, 3u8, 2u8, 2u8, 1u8, 3u8, 1u8, 2u8, 2u8, 2u8, 1u8, 2u8, 2u8, 2u8, 1u8, 3u8, 1u8, 2u8, 2u8, 3u8, 1u8, 2u8, 1u8, 3u8, 2u8, 2u8, 1u8, 2u8, 2u8, 2u8, 1u8, 2u8, 1u8, 3u8, 2u8, 2u8, 1u8, 3u8, 1u8, 2u8, 2u8, 3u8, 1u8, 2u8, 1u8, 2u8, 1u8, 1u8, 2u8, 2u8, 3u8, 2u8, 1u8, 2u8, 2u8, 1u8, 3u8, 2u8, 1u8, 2u8, 2u8, 2u8, 3u8, 1u8, 1u8, 1u8, 3u8, 2u8, 2u8, 2u8, 1u8, 2u8, 3u8, 1u8, 2u8, 2u8, 1u8, 2u8, 3u8, 2u8, 2u8, 1u8, 2u8, 2u8, 3u8, 2u8, 1u8, 1u8, 2u8, 2u8, 1u8, 1u8, 3u8, 2u8, 2u8, 2u8, 1u8, 2u8, 3u8, 1u8, 2u8, 1u8, 3u8, 2u8, 1u8, 2u8, 2u8, 2u8, 3u8, 1u8, 1u8, 2u8, 3u8, 1u8, 2u8, 1u8, 3u8, 1u8, 3u8, 1u8, 1u8, 2u8, 2u8, 2u8, 3u8, 2u8, 1u8, 1u8, 2u8, 2u8, 3u8, 2u8, 1u8, 2u8, 2u8, 1u8, 3u8, 1u8, 2u8, 2u8, 1u8, 2u8, 3u8, 2u8, 2u8, 1u8, 1u8, 2u8, 3u8, 2u8, 2u8, 2u8, 1u8, 1u8, 2u8, 1u8, 2u8, 1u8, 2u8, 3u8, 2u8, 1u8, 2u8, 3u8, 2u8, 1u8, 2u8, 3u8, 2u8, 1u8, 2u8, 1u8, 1u8, 1u8, 1u8, 3u8, 2u8, 3u8, 1u8, 3u8, 1u8, 1u8, 2u8, 3u8, 1u8, 3u8, 1u8, 3u8, 2u8, 1u8, 1u8, 1u8, 2u8, 3u8, 1u8, 3u8, 1u8, 3u8, 2u8, 1u8, 1u8, 3u8, 1u8, 3u8, 2u8, 3u8, 1u8, 1u8, 2u8, 1u8, 1u8, 3u8, 1u8, 3u8, 2u8, 3u8, 1u8, 1u8, 1u8, 3u8, 2u8, 3u8, 1u8, 3u8, 1u8, 1u8, 1u8, 1u8, 2u8, 1u8, 3u8, 3u8, 1u8, 1u8, 2u8, 3u8, 3u8, 1u8, 1u8, 3u8, 2u8, 1u8, 3u8, 1u8, 1u8, 1u8, 3u8, 1u8, 2u8, 3u8, 1u8, 1u8, 3u8, 3u8, 2u8, 1u8, 1u8, 3u8, 3u8, 1u8, 2u8, 1u8, 3u8, 1u8, 3u8, 1u8, 2u8, 1u8, 2u8, 1u8, 1u8, 3u8, 3u8, 1u8, 2u8, 3u8, 1u8, 1u8, 3u8, 1u8, 2u8, 1u8, 3u8, 1u8, 1u8, 3u8, 2u8, 1u8, 3u8, 3u8, 1u8, 1u8, 2u8, 1u8, 3u8, 1u8, 3u8, 1u8, 3u8, 1u8, 1u8, 1u8, 2u8, 3u8, 3u8, 1u8, 1u8, 3u8, 2u8, 1u8, 3u8, 3u8, 1u8, 1u8, 2u8, 1u8, 3u8, 1u8, 2u8, 1u8, 1u8, 3u8, 3u8, 1u8, 2u8, 3u8, 1u8, 1u8, 3u8, 3u8, 2u8, 1u8, 1u8, 1u8, 3u8, 1u8, 4u8, 1u8, 1u8, 1u8, 2u8, 2u8, 1u8, 4u8, 1u8, 1u8, 4u8, 3u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 2u8, 2u8, 4u8, 1u8, 1u8, 1u8, 4u8, 2u8, 2u8, 1u8, 2u8, 1u8, 1u8, 2u8, 4u8, 1u8, 2u8, 1u8, 4u8, 2u8, 1u8, 1u8, 4u8, 1u8, 1u8, 2u8, 2u8, 1u8, 4u8, 1u8, 2u8, 2u8, 1u8, 1u8, 1u8, 2u8, 2u8, 1u8, 4u8, 1u8, 1u8, 2u8, 4u8, 1u8, 2u8, 1u8, 2u8, 2u8, 1u8, 1u8, 4u8, 1u8, 2u8, 2u8, 4u8, 1u8, 1u8, 1u8, 4u8, 2u8, 1u8, 1u8, 2u8, 1u8, 4u8, 2u8, 2u8, 1u8, 1u8, 2u8, 4u8, 1u8, 2u8, 1u8, 1u8, 2u8, 2u8, 1u8, 1u8, 1u8, 4u8, 4u8, 1u8, 3u8, 1u8, 1u8, 1u8, 2u8, 4u8, 1u8, 1u8, 1u8, 2u8, 1u8, 3u8, 4u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 2u8, 4u8, 2u8, 1u8, 2u8, 1u8, 1u8, 4u8, 2u8, 1u8, 2u8, 1u8, 2u8, 4u8, 1u8, 1u8, 1u8, 4u8, 2u8, 1u8, 2u8, 1u8, 2u8, 4u8, 1u8, 1u8, 2u8, 1u8, 2u8, 4u8, 2u8, 1u8, 1u8, 4u8, 1u8, 1u8, 2u8, 1u8, 2u8, 4u8, 2u8, 1u8, 1u8, 1u8, 2u8, 4u8, 2u8, 1u8, 2u8, 1u8, 1u8, 2u8, 1u8, 2u8, 1u8, 4u8, 1u8, 2u8, 1u8, 4u8, 1u8, 2u8, 1u8, 4u8, 1u8, 2u8, 1u8, 2u8, 1u8, 1u8, 1u8, 1u8, 1u8, 4u8, 3u8, 1u8, 1u8, 1u8, 3u8, 4u8, 1u8, 1u8, 3u8, 1u8, 1u8, 4u8, 1u8, 1u8, 1u8, 4u8, 1u8, 1u8, 3u8, 1u8, 1u8, 4u8, 3u8, 1u8, 1u8, 4u8, 1u8, 1u8, 1u8, 1u8, 3u8, 4u8, 1u8, 1u8, 3u8, 1u8, 1u8, 1u8, 1u8, 3u8, 1u8, 4u8, 1u8, 1u8, 1u8, 4u8, 1u8, 3u8, 1u8, 3u8, 1u8, 1u8, 1u8, 4u8, 1u8, 4u8, 1u8, 1u8, 1u8, 3u8, 1u8, 2u8, 1u8, 1u8, 4u8, 1u8, 2u8, 2u8, 1u8, 1u8, 2u8, 1u8, 4u8, 2u8, 1u8, 1u8, 2u8, 3u8, 2u8]
+const C128_PATTERNS: Slice[U8] = [
+	2u8, 1u8, 2u8, 2u8, 2u8, 2u8, 2u8, 2u8, 2u8, 1u8, 2u8, 2u8, 2u8, 2u8, 2u8, 2u8, 2u8, 1u8, 1u8,
+	2u8, 1u8, 2u8, 2u8, 3u8, 1u8, 2u8, 1u8, 3u8, 2u8, 2u8, 1u8, 3u8, 1u8, 2u8, 2u8, 2u8, 1u8, 2u8,
+	2u8, 2u8, 1u8, 3u8, 1u8, 2u8, 2u8, 3u8, 1u8, 2u8, 1u8, 3u8, 2u8, 2u8, 1u8, 2u8, 2u8, 2u8, 1u8,
+	2u8, 1u8, 3u8, 2u8, 2u8, 1u8, 3u8, 1u8, 2u8, 2u8, 3u8, 1u8, 2u8, 1u8, 2u8, 1u8, 1u8, 2u8, 2u8,
+	3u8, 2u8, 1u8, 2u8, 2u8, 1u8, 3u8, 2u8, 1u8, 2u8, 2u8, 2u8, 3u8, 1u8, 1u8, 1u8, 3u8, 2u8, 2u8,
+	2u8, 1u8, 2u8, 3u8, 1u8, 2u8, 2u8, 1u8, 2u8, 3u8, 2u8, 2u8, 1u8, 2u8, 2u8, 3u8, 2u8, 1u8, 1u8,
+	2u8, 2u8, 1u8, 1u8, 3u8, 2u8, 2u8, 2u8, 1u8, 2u8, 3u8, 1u8, 2u8, 1u8, 3u8, 2u8, 1u8, 2u8, 2u8,
+	2u8, 3u8, 1u8, 1u8, 2u8, 3u8, 1u8, 2u8, 1u8, 3u8, 1u8, 3u8, 1u8, 1u8, 2u8, 2u8, 2u8, 3u8, 2u8,
+	1u8, 1u8, 2u8, 2u8, 3u8, 2u8, 1u8, 2u8, 2u8, 1u8, 3u8, 1u8, 2u8, 2u8, 1u8, 2u8, 3u8, 2u8, 2u8,
+	1u8, 1u8, 2u8, 3u8, 2u8, 2u8, 2u8, 1u8, 1u8, 2u8, 1u8, 2u8, 1u8, 2u8, 3u8, 2u8, 1u8, 2u8, 3u8,
+	2u8, 1u8, 2u8, 3u8, 2u8, 1u8, 2u8, 1u8, 1u8, 1u8, 1u8, 3u8, 2u8, 3u8, 1u8, 3u8, 1u8, 1u8, 2u8,
+	3u8, 1u8, 3u8, 1u8, 3u8, 2u8, 1u8, 1u8, 1u8, 2u8, 3u8, 1u8, 3u8, 1u8, 3u8, 2u8, 1u8, 1u8, 3u8,
+	1u8, 3u8, 2u8, 3u8, 1u8, 1u8, 2u8, 1u8, 1u8, 3u8, 1u8, 3u8, 2u8, 3u8, 1u8, 1u8, 1u8, 3u8, 2u8,
+	3u8, 1u8, 3u8, 1u8, 1u8, 1u8, 1u8, 2u8, 1u8, 3u8, 3u8, 1u8, 1u8, 2u8, 3u8, 3u8, 1u8, 1u8, 3u8,
+	2u8, 1u8, 3u8, 1u8, 1u8, 1u8, 3u8, 1u8, 2u8, 3u8, 1u8, 1u8, 3u8, 3u8, 2u8, 1u8, 1u8, 3u8, 3u8,
+	1u8, 2u8, 1u8, 3u8, 1u8, 3u8, 1u8, 2u8, 1u8, 2u8, 1u8, 1u8, 3u8, 3u8, 1u8, 2u8, 3u8, 1u8, 1u8,
+	3u8, 1u8, 2u8, 1u8, 3u8, 1u8, 1u8, 3u8, 2u8, 1u8, 3u8, 3u8, 1u8, 1u8, 2u8, 1u8, 3u8, 1u8, 3u8,
+	1u8, 3u8, 1u8, 1u8, 1u8, 2u8, 3u8, 3u8, 1u8, 1u8, 3u8, 2u8, 1u8, 3u8, 3u8, 1u8, 1u8, 2u8, 1u8,
+	3u8, 1u8, 2u8, 1u8, 1u8, 3u8, 3u8, 1u8, 2u8, 3u8, 1u8, 1u8, 3u8, 3u8, 2u8, 1u8, 1u8, 1u8, 3u8,
+	1u8, 4u8, 1u8, 1u8, 1u8, 2u8, 2u8, 1u8, 4u8, 1u8, 1u8, 4u8, 3u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8,
+	1u8, 2u8, 2u8, 4u8, 1u8, 1u8, 1u8, 4u8, 2u8, 2u8, 1u8, 2u8, 1u8, 1u8, 2u8, 4u8, 1u8, 2u8, 1u8,
+	4u8, 2u8, 1u8, 1u8, 4u8, 1u8, 1u8, 2u8, 2u8, 1u8, 4u8, 1u8, 2u8, 2u8, 1u8, 1u8, 1u8, 2u8, 2u8,
+	1u8, 4u8, 1u8, 1u8, 2u8, 4u8, 1u8, 2u8, 1u8, 2u8, 2u8, 1u8, 1u8, 4u8, 1u8, 2u8, 2u8, 4u8, 1u8,
+	1u8, 1u8, 4u8, 2u8, 1u8, 1u8, 2u8, 1u8, 4u8, 2u8, 2u8, 1u8, 1u8, 2u8, 4u8, 1u8, 2u8, 1u8, 1u8,
+	2u8, 2u8, 1u8, 1u8, 1u8, 4u8, 4u8, 1u8, 3u8, 1u8, 1u8, 1u8, 2u8, 4u8, 1u8, 1u8, 1u8, 2u8, 1u8,
+	3u8, 4u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 2u8, 4u8, 2u8, 1u8, 2u8, 1u8, 1u8, 4u8, 2u8, 1u8, 2u8,
+	1u8, 2u8, 4u8, 1u8, 1u8, 1u8, 4u8, 2u8, 1u8, 2u8, 1u8, 2u8, 4u8, 1u8, 1u8, 2u8, 1u8, 2u8, 4u8,
+	2u8, 1u8, 1u8, 4u8, 1u8, 1u8, 2u8, 1u8, 2u8, 4u8, 2u8, 1u8, 1u8, 1u8, 2u8, 4u8, 2u8, 1u8, 2u8,
+	1u8, 1u8, 2u8, 1u8, 2u8, 1u8, 4u8, 1u8, 2u8, 1u8, 4u8, 1u8, 2u8, 1u8, 4u8, 1u8, 2u8, 1u8, 2u8,
+	1u8, 1u8, 1u8, 1u8, 1u8, 4u8, 3u8, 1u8, 1u8, 1u8, 3u8, 4u8, 1u8, 1u8, 3u8, 1u8, 1u8, 4u8, 1u8,
+	1u8, 1u8, 4u8, 1u8, 1u8, 3u8, 1u8, 1u8, 4u8, 3u8, 1u8, 1u8, 4u8, 1u8, 1u8, 1u8, 1u8, 3u8, 4u8,
+	1u8, 1u8, 3u8, 1u8, 1u8, 1u8, 1u8, 3u8, 1u8, 4u8, 1u8, 1u8, 1u8, 4u8, 1u8, 3u8, 1u8, 3u8, 1u8,
+	1u8, 1u8, 4u8, 1u8, 4u8, 1u8, 1u8, 1u8, 3u8, 1u8, 2u8, 1u8, 1u8, 4u8, 1u8, 2u8, 2u8, 1u8, 1u8,
+	2u8, 1u8, 4u8, 2u8, 1u8, 1u8, 2u8, 3u8, 2u8,
+]
 
 const C128_STOP_PATTERN: Slice[U8] = [2u8, 3u8, 3u8, 1u8, 1u8, 1u8, 2u8]
 
@@ -56,7 +91,7 @@ pub fun EncodeCode128Internal(input: String, gs1: Bool) -> LinearCode ! BarcodeE
 	let codes: List[I64] = []
 	var curSet: I64 = 0 // 0=A, 1=B, 2=C
 	let initDigits = CountDigitsFrom(data, 0)
-	if initDigits >= 4 || initDigits == 2 && n == 2 {
+	if initDigits >= 4 || (initDigits == 2 && n == 2) {
 		curSet = 2
 		codes.Push(C128_CODE_START_C)
 	} else if NeedsSetA(data[0]) {
@@ -79,7 +114,11 @@ pub fun EncodeCode128Internal(input: String, gs1: Bool) -> LinearCode ! BarcodeE
 			continue
 		}
 		let dCount = CountDigitsFrom(data, i)
-		let wantC = if curSet == 2 { dCount >= 2 } else { dCount >= 4 || dCount == 2 && i + 2 == n && n >= 4 }
+		let wantC = if curSet == 2 {
+			dCount >= 2
+		} else {
+			dCount >= 4 || (dCount == 2 && i + 2 == n && n >= 4)
+		}
 		if wantC {
 			if curSet != 2 {
 				codes.Push(C128_CODE_CODE_C)
@@ -166,10 +205,19 @@ fun DecodeCode128Symbol(runs: Slice[I32], off: I64) -> I64 {
 }
 
 /// Attempts to decode a Code 128 or GS1-128 barcode from a single row run array.
-pub fun DecodeCode128Row(runs: Slice[I32], starts: Slice[I32], y: I64, imgWidth: I64, reversed: Bool, opts: DecodeOptions) -> ?ScanResult {
+pub fun DecodeCode128Row(
+	runs: Slice[I32],
+	starts: Slice[I32],
+	y: I64,
+	imgWidth: I64,
+	reversed: Bool,
+	opts: DecodeOptions,
+) -> ?ScanResult {
 	let wantC128 = opts.AllowsFormat(.Code128)
 	let wantGs1 = opts.AllowsFormat(.Gs1_128)
-	if !wantC128 && !wantGs1 { return .None }
+	if !wantC128 && !wantGs1 {
+		return .None
+	}
 	let n = runs.Len()
 	var start: I64 = 1 // Odd index => dark bar.
 	for start + 19 <= n {
@@ -202,7 +250,9 @@ pub fun DecodeCode128Row(runs: Slice[I32], starts: Slice[I32], y: I64, imgWidth:
 						break
 					}
 					let sym = DecodeCode128Symbol(runs, pos)
-					if sym < 0 { break }
+					if sym < 0 {
+						break
+					}
 					codes.Push(sym)
 					pos += 6
 				}
@@ -245,14 +295,10 @@ pub fun DecodeCode128Row(runs: Slice[I32], starts: Slice[I32], y: I64, imgWidth:
 									curSet = 0
 								} else if sym == C128_CODE_SHIFT && curSet != 2 {
 									shiftNext = true
-								} else if sym < 96 || curSet == 2 && sym < 100 {
+								} else if sym < 96 || (curSet == 2 && sym < 100) {
 									let useSet = if shiftNext {
 										shiftNext = false
-										if curSet == 0 {
-											1
-										} else {
-											0
-										}
+										if curSet == 0 { 1 } else { 0 }
 									} else {
 										curSet
 									}

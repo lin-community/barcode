@@ -3,13 +3,17 @@
 
 @NoGC
 fun IsHexDigit(b: U8) -> Bool {
-	b >= b'0' && b <= b'9' || b >= b'a' && b <= b'f' || b >= b'A' && b <= b'F'
+	(b >= b'0' && b <= b'9') || (b >= b'a' && b <= b'f') || (b >= b'A' && b <= b'F')
 }
 
 @NoGC
 fun HexVal(b: U8) -> U8 {
-	if b >= b'0' && b <= b'9' { return b - b'0' }
-	if b >= b'a' && b <= b'f' { return b - b'a' + 10u8 }
+	if b >= b'0' && b <= b'9' {
+		return b - b'0'
+	}
+	if b >= b'a' && b <= b'f' {
+		return b - b'a' + 10u8
+	}
 	b - b'A' + 10u8
 }
 
@@ -36,7 +40,7 @@ pub fun ValidateHexColor(color: String) -> String ! BarcodeError {
 fun ValidateHexColorFull(color: String) -> ValidColor ! BarcodeError {
 	let b = color.Bytes()
 	let n = b.Len()
-	if n != 4 && n != 7 || b[0] != b'#' {
+	if (n != 4 && n != 7) || b[0] != b'#' {
 		return .Err(BarcodeError.InvalidInput("render: color must be strictly #RGB or #RRGGBB"))
 	}
 	var i: I64 = 1
@@ -47,9 +51,9 @@ fun ValidateHexColorFull(color: String) -> ValidColor ! BarcodeError {
 		i += 1
 	}
 	if n == 4 {
-		let r = HexVal(b[1]) << 4u8 | HexVal(b[1])
-		let g = HexVal(b[2]) << 4u8 | HexVal(b[2])
-		let bl = HexVal(b[3]) << 4u8 | HexVal(b[3])
+		let r = (HexVal(b[1]) << 4u8) | HexVal(b[1])
+		let g = (HexVal(b[2]) << 4u8) | HexVal(b[2])
+		let bl = (HexVal(b[3]) << 4u8) | HexVal(b[3])
 		return .Ok(ValidColor{
 			hex: color
 			r: r
@@ -57,9 +61,9 @@ fun ValidateHexColorFull(color: String) -> ValidColor ! BarcodeError {
 			b: bl
 		})
 	}
-	let r = HexVal(b[1]) << 4u8 | HexVal(b[2])
-	let g = HexVal(b[3]) << 4u8 | HexVal(b[4])
-	let bl = HexVal(b[5]) << 4u8 | HexVal(b[6])
+	let r = (HexVal(b[1]) << 4u8) | HexVal(b[2])
+	let g = (HexVal(b[3]) << 4u8) | HexVal(b[4])
+	let bl = (HexVal(b[5]) << 4u8) | HexVal(b[6])
 	.Ok(ValidColor{
 		hex: color
 		r: r
@@ -69,7 +73,13 @@ fun ValidateHexColorFull(color: String) -> ValidColor ! BarcodeError {
 }
 
 /// Validates rendered pixel dimensions against `MAX_RENDER_DIM` and `MAX_RENDER_PIXELS`.
-fun ValidateRenderDims(wModules: I64, hModules: I64, scaleX: I64, scaleY: I64, quietZone: I64) -> RenderSize ! BarcodeError {
+fun ValidateRenderDims(
+	wModules: I64,
+	hModules: I64,
+	scaleX: I64,
+	scaleY: I64,
+	quietZone: I64,
+) -> RenderSize ! BarcodeError {
 	if scaleX <= 0 || scaleY <= 0 {
 		return .Err(BarcodeError.InvalidInput("render: scale must be positive"))
 	}
@@ -112,19 +122,19 @@ pub fun ToSvg(m: BitMatrix, scale: I64, quietZone: I64, fgHex: String, bgHex: St
 		.Err(e) => return .Err(e)
 	}
 	let sb = StringBuilder.WithCapacity(512 + m.width * m.height * 16)
-	sb.Append("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"")
+	sb.Append(#"<svg xmlns="http://www.w3.org/2000/svg" width=""#)
 	sb.AppendI64(pw)
-	sb.Append("\" height=\"")
+	sb.Append(#"" height=""#)
 	sb.AppendI64(ph)
-	sb.Append("\" viewBox=\"0 0 ")
+	sb.Append(#"" viewBox="0 0 "#)
 	sb.AppendI64(pw)
 	sb.Append(" ")
 	sb.AppendI64(ph)
-	sb.Append("\" shape-rendering=\"crispEdges\">\n<rect width=\"100%\" height=\"100%\" fill=\"")
+	sb.Append(#"" shape-rendering="crispEdges">\#n<rect width="100%" height="100%" fill=""#)
 	sb.Append(bg)
-	sb.Append("\"/>\n<path fill=\"")
+	sb.Append(#""/>\#n<path fill=""#)
 	sb.Append(fg)
-	sb.Append("\" d=\"")
+	sb.Append(#"" d=""#)
 	var y: I64 = 0
 	for y < m.height {
 		var x: I64 = 0
@@ -234,7 +244,14 @@ pub fun ToRgba(m: BitMatrix, scale: I64, quietZone: I64) -> RgbaImage ! BarcodeE
 }
 
 /// Renders a 1D `LinearCode` as a crisp-edge SVG document.
-pub fun ToSvg1D(code: LinearCode, moduleWidth: I64, height: I64, quietZone: I64, fgHex: String, bgHex: String) -> String ! BarcodeError {
+pub fun ToSvg1D(
+	code: LinearCode,
+	moduleWidth: I64,
+	height: I64,
+	quietZone: I64,
+	fgHex: String,
+	bgHex: String,
+) -> String ! BarcodeError {
 	let sz = match ValidateRenderDims(code.modules.Len(), height, moduleWidth, 1, quietZone) {
 		.Ok(v) => v
 		.Err(e) => return .Err(e)
@@ -250,19 +267,19 @@ pub fun ToSvg1D(code: LinearCode, moduleWidth: I64, height: I64, quietZone: I64,
 		.Err(e) => return .Err(e)
 	}
 	let sb = StringBuilder.WithCapacity(512 + code.modules.Len() * 20)
-	sb.Append("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"")
+	sb.Append(#"<svg xmlns="http://www.w3.org/2000/svg" width=""#)
 	sb.AppendI64(pw)
-	sb.Append("\" height=\"")
+	sb.Append(#"" height=""#)
 	sb.AppendI64(ph)
-	sb.Append("\" viewBox=\"0 0 ")
+	sb.Append(#"" viewBox="0 0 "#)
 	sb.AppendI64(pw)
 	sb.Append(" ")
 	sb.AppendI64(ph)
-	sb.Append("\" shape-rendering=\"crispEdges\">\n<rect width=\"100%\" height=\"100%\" fill=\"")
+	sb.Append(#"" shape-rendering="crispEdges">\#n<rect width="100%" height="100%" fill=""#)
 	sb.Append(bg)
-	sb.Append("\"/>\n<path fill=\"")
+	sb.Append(#""/>\#n<path fill=""#)
 	sb.Append(fg)
-	sb.Append("\" d=\"")
+	sb.Append(#"" d=""#)
 	let barY = quietZone
 	let barH = height
 	var i: I64 = 0

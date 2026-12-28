@@ -46,7 +46,9 @@ fun BlitRgba(var dst: RgbaImage, src: RgbaImage, ox: I64, oy: I64) {
 }
 
 fun SampleRgbaGray(img: RgbaImage, x: I64, y: I64) -> U8 {
-	if x < 0 || y < 0 || x >= img.width || y >= img.height { return 255u8 }
+	if x < 0 || y < 0 || x >= img.width || y >= img.height {
+		return 255u8
+	}
 	img.pixels[y * img.stride + x * 4]
 }
 
@@ -106,7 +108,11 @@ fun RepeatAscii(ch: String, n: I64) -> String {
 fun TestQrVersionsAndModesRoundTrip(t: ^testing.Test) {
 	let opts = DecodeOptions.Default()
 	let levels: List[QrEcLevel] = [.L, .M, .Q, .H]
-	let samples: List[String] = ["01234567890123456789", "HELLO WORLD 12345-A/B:C", "https://linlang.dev/barcode?q=你好世界"]
+	let samples: List[String] = [
+		"01234567890123456789",
+		"HELLO WORLD 12345-A/B:C",
+		"https://linlang.dev/barcode?q=你好世界",
+	]
 	// Numeric (V1)
 	// Alphanumeric (V2)
 	// UTF-8 Byte (V4+)
@@ -231,7 +237,24 @@ fun TestQrPerspectiveAndUnevenLighting(t: ^testing.Test) {
 	let h = base.height as F64
 	let dw = base.width + 100
 	let dh = base.height + 100
-	let persp = Homography.QuadToQuad(48.0, 30.0, dw as F64 - 48.0, 44.0, dw as F64 - 22.0, dh as F64 - 28.0, 26.0, dh as F64 - 38.0, 0.0, 0.0, w, 0.0, w, h, 0.0, h)
+	let persp = Homography.QuadToQuad(
+		48.0,
+		30.0,
+		dw as F64 - 48.0,
+		44.0,
+		dw as F64 - 22.0,
+		dh as F64 - 28.0,
+		26.0,
+		dh as F64 - 38.0,
+		0.0,
+		0.0,
+		w,
+		0.0,
+		w,
+		h,
+		0.0,
+		h,
+	)
 	let warped = WarpRgbaHomography(base, dw, dh, persp)
 	// Apply strong diagonal uneven illumination gradient (dark shadow on right/bottom).
 	var y: I64 = 0
@@ -242,7 +265,11 @@ fun TestQrPerspectiveAndUnevenLighting(t: ^testing.Test) {
 			let g = x as F64 / dw as F64 * 0.55 + y as F64 / dh as F64 * 0.25
 			let gain = 1.0 - g
 			let isDark = warped.pixels[p] < 128u8
-			let v = if isDark { (25.0 * gain + 5.0) as U8 } else { (245.0 * gain + 10.0) as U8 }
+			let v = if isDark {
+				(25.0 * gain + 5.0) as U8
+			} else {
+				(245.0 * gain + 10.0) as U8
+			}
 			warped.pixels[p] = v
 			warped.pixels[p + 1] = v
 			warped.pixels[p + 2] = v

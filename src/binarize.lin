@@ -24,9 +24,24 @@ fun RgbaRowToLumaRaw(src: *U8, dst: *U8, width: I64) {
 	unsafe {
 		for x < simdEnd {
 			let base = x * 4
-			let rv = simd.I32x4.New(*(src + base) as I32, *(src + base + 4) as I32, *(src + base + 8) as I32, *(src + base + 12) as I32)
-			let gv = simd.I32x4.New(*(src + base + 1) as I32, *(src + base + 5) as I32, *(src + base + 9) as I32, *(src + base + 13) as I32)
-			let bv = simd.I32x4.New(*(src + base + 2) as I32, *(src + base + 6) as I32, *(src + base + 10) as I32, *(src + base + 14) as I32)
+			let rv = simd.I32x4.New(
+				*(src + base) as I32,
+				*(src + base + 4) as I32,
+				*(src + base + 8) as I32,
+				*(src + base + 12) as I32,
+			)
+			let gv = simd.I32x4.New(
+				*(src + base + 1) as I32,
+				*(src + base + 5) as I32,
+				*(src + base + 9) as I32,
+				*(src + base + 13) as I32,
+			)
+			let bv = simd.I32x4.New(
+				*(src + base + 2) as I32,
+				*(src + base + 6) as I32,
+				*(src + base + 10) as I32,
+				*(src + base + 14) as I32,
+			)
 			let yv = rv * wR + gv * wG + bv * wB
 			*(dst + x) = (yv.x0 >> 8i32) as U8
 			*(dst + x + 1) = (yv.x1 >> 8i32) as U8
@@ -39,7 +54,7 @@ fun RgbaRowToLumaRaw(src: *U8, dst: *U8, width: I64) {
 			let r = *(src + base) as I32
 			let g = *(src + base + 1) as I32
 			let b = *(src + base + 2) as I32
-			*(dst + x) = (77i32 * r + 150i32 * g + 29i32 * b >> 8i32) as U8
+			*(dst + x) = ((77i32 * r + 150i32 * g + 29i32 * b) >> 8i32) as U8
 			x += 1
 		}
 	}
@@ -72,7 +87,13 @@ pub fun RgbaToLuma(rgba: Slice[U8], width: I64, height: I64, stride: I64) -> Lis
 }
 
 /// Converts an RGBA8 image slice directly into a caller-provided grayscale buffer (reused when sized).
-pub fun RgbaToLumaInto(rgba: Slice[U8], width: I64, height: I64, stride: I64, var dst: List[U8]) -> Unit ! BarcodeError {
+pub fun RgbaToLumaInto(
+	rgba: Slice[U8],
+	width: I64,
+	height: I64,
+	stride: I64,
+	var dst: List[U8],
+) -> Unit ! BarcodeError {
 	match ValidateRgbaBuffer(width, height, stride, rgba.Len()) {
 		.Ok(_) => {}
 		.Err(e) => return .Err(e)
@@ -127,7 +148,9 @@ fun ComputeGlobalThresholdRaw(pixels: *U8, width: I64, height: I64, stride: I64)
 			y += 1
 		}
 	}
-	if maxVal - minVal < MIN_DYNAMIC_RANGE { return minVal / 2 }
+	if maxVal - minVal < MIN_DYNAMIC_RANGE {
+		return minVal / 2
+	}
 	let mean = sum / (width * height)
 	(minVal + maxVal + mean * 2) / 4
 }
@@ -171,11 +194,11 @@ pub fun HybridBinarizer(img: LumaImage) -> BitMatrix ! BarcodeError {
 	}
 
 	var subW = w >> BLOCK_SIZE_POWER
-	if w & BLOCK_SIZE_MASK != 0 {
+	if (w & BLOCK_SIZE_MASK) != 0 {
 		subW += 1
 	}
 	var subH = h >> BLOCK_SIZE_POWER
-	if h & BLOCK_SIZE_MASK != 0 {
+	if (h & BLOCK_SIZE_MASK) != 0 {
 		subH += 1
 	}
 	let blackPoints = NewZeroI32(subW * subH)
@@ -240,7 +263,7 @@ pub fun HybridBinarizer(img: LumaImage) -> BitMatrix ! BarcodeError {
 						rowPtr = rowPtr + stride
 					}
 
-					var avg = sum >> BLOCK_SIZE_POWER * 2
+					var avg = sum >> (BLOCK_SIZE_POWER * 2)
 					if maxV - minV <= MIN_DYNAMIC_RANGE {
 						avg = minV / 2
 						if by > 0 && bx > 0 {

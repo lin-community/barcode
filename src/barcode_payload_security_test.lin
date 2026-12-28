@@ -5,8 +5,8 @@ import std.testing
 // Test #11: WiFi special characters escaping round-trip & control char rejection.
 @Test
 fun TestWifiEscapingAndInjectionDefense(t: ^testing.Test) {
-	let ssid = "Lab;WiFi:2.4\"\\x"
-	let pass = "p@ss;word:1,2\\\""
+	let ssid = #"Lab;WiFi:2.4"\x"#
+	let pass = #"p@ss;word:1,2\""#
 	let encoded = t.AssertOk(EncodeWifi("WPA2", ssid, pass, true))
 	let parsed = t.AssertOk(ParseWifi(encoded))
 	t.Equal(parsed.auth, "WPA2")
@@ -21,7 +21,15 @@ fun TestWifiEscapingAndInjectionDefense(t: ^testing.Test) {
 // Test #12: EMVCo TLV parse/encode + 1-byte tampered CRC16 returns .Checksum.
 @Test
 fun TestEmvCoTlvAndCrcTamper(t: ^testing.Test) {
-	let fields: List[EmvTlv] = [EmvTlv{ tag: "00"; value: "01" }, EmvTlv{ tag: "01"; value: "12" }, EmvTlv{ tag: "53"; value: "840" }, EmvTlv{ tag: "54"; value: "42.50" }, EmvTlv{ tag: "58"; value: "US" }, EmvTlv{ tag: "59"; value: "ACME COFFEE" }, EmvTlv{ tag: "60"; value: "SEATTLE" }]
+	let fields: List[EmvTlv] = [
+		EmvTlv{ tag: "00"; value: "01" },
+		EmvTlv{ tag: "01"; value: "12" },
+		EmvTlv{ tag: "53"; value: "840" },
+		EmvTlv{ tag: "54"; value: "42.50" },
+		EmvTlv{ tag: "58"; value: "US" },
+		EmvTlv{ tag: "59"; value: "ACME COFFEE" },
+		EmvTlv{ tag: "60"; value: "SEATTLE" },
+	]
 	let raw = t.AssertOk(EncodeEmvCo(fields))
 	let p = t.AssertOk(ParseEmvCo(raw))
 	t.Equal(p.merchantName, "ACME COFFEE")
@@ -111,7 +119,7 @@ fun TestImageBudgetValidationFailClosed(t: ^testing.Test) {
 @Test
 fun TestSvgColorXssRejected(t: ^testing.Test) {
 	let mat = t.AssertOk(EncodeQr("SAFE-SVG", .L))
-	let xss = "#000\" onload=\"alert(1)"
+	let xss = #"#000" onload="alert(1)"#
 	let err = t.AssertErr(ToSvg(mat, 4, 2, xss, "#fff"))
 	t.Equal(err.kind, .InvalidInput)
 

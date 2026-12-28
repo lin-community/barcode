@@ -15,12 +15,12 @@ def BitBuffer {
 	fun AppendBits(var self, val: I64, numBits: I64) {
 		var i = numBits - 1
 		for i >= 0 {
-			if self.bitLen & 7 == 0 {
+			if (self.bitLen & 7) == 0 {
 				self.bytes.Push(0u8)
 			}
-			let bit = (val >> i & 1) as U8
+			let bit = ((val >> i) & 1) as U8
 			let idx = self.bytes.Len() - 1
-			self.bytes[idx] = self.bytes[idx] | bit << (7 - (self.bitLen & 7)) as U8
+			self.bytes[idx] = self.bytes[idx] | (bit << ((7 - (self.bitLen & 7)) as U8))
 			self.bitLen += 1
 			i -= 1
 		}
@@ -35,10 +35,14 @@ enum QrEncMode {
 
 fun IsAllNumeric(data: Slice[U8]) -> Bool {
 	let n = data.Len()
-	if n == 0 { return false }
+	if n == 0 {
+		return false
+	}
 	var i: I64 = 0
 	for i < n {
-		if data[i] < b'0' || data[i] > b'9' { return false }
+		if data[i] < b'0' || data[i] > b'9' {
+			return false
+		}
 		i += 1
 	}
 	true
@@ -46,18 +50,26 @@ fun IsAllNumeric(data: Slice[U8]) -> Bool {
 
 fun IsAllAlphanumeric(data: Slice[U8]) -> Bool {
 	let n = data.Len()
-	if n == 0 { return false }
+	if n == 0 {
+		return false
+	}
 	var i: I64 = 0
 	for i < n {
-		if QrAlnumIndex(data[i]) < 0 { return false }
+		if QrAlnumIndex(data[i]) < 0 {
+			return false
+		}
 		i += 1
 	}
 	true
 }
 
 fun ChooseMode(data: Slice[U8]) -> QrEncMode {
-	if IsAllNumeric(data) { return .Numeric }
-	if IsAllAlphanumeric(data) { return .Alphanumeric }
+	if IsAllNumeric(data) {
+		return .Numeric
+	}
+	if IsAllAlphanumeric(data) {
+		return .Alphanumeric
+	}
 	.Byte
 }
 
@@ -146,7 +158,13 @@ fun AppendEci(var bb: BitBuffer, eci: I64) {
 	}
 }
 
-fun BuildQrDataCodewords(data: Slice[U8], mode: QrEncMode, version: I64, levelIdx: I64, opts: QrEncodeOptions) -> List[U8] {
+fun BuildQrDataCodewords(
+	data: Slice[U8],
+	mode: QrEncMode,
+	version: I64,
+	levelIdx: I64,
+	opts: QrEncodeOptions,
+) -> List[U8] {
 	var bb = BitBuffer.New()
 	match opts.eci {
 		.Some(eciVal) => AppendEci(var bb, eciVal)
@@ -225,7 +243,11 @@ fun InterleaveWithEcc(dataCode: Slice[U8], version: I64, levelIdx: I64) -> List[
 	var offset: I64 = 0
 	var b: I64 = 0
 	for b < numBlocks {
-		let datLen = if b < numShortBlocks { shortDataLen } else { shortDataLen + 1 }
+		let datLen = if b < numShortBlocks {
+			shortDataLen
+		} else {
+			shortDataLen + 1
+		}
 		let blk = List[U8].WithCapacity(datLen)
 		var i: I64 = 0
 		for i < datLen {

@@ -38,7 +38,11 @@ fun TestEanAndUpcRoundTripAndChecksum(t: ^testing.Test) {
 	t.Equal(ean13Res.text, ean13.text)
 
 	// Tampered EAN-13 check digit rejected.
-	let badEan13 = ean13.text.Slice(0, 12) + (if ean13.text.ByteAt(12) == b'0' { "1" } else { "0" })
+	let badEan13 = ean13.text.Slice(0, 12) + (if ean13.text.ByteAt(12) == b'0' {
+		"1"
+	} else {
+		"0"
+	})
 	let err13 = t.AssertErr(EncodeEan13(badEan13))
 	t.Equal(err13.kind, .Checksum)
 
