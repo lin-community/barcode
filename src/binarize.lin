@@ -3,6 +3,7 @@
 //! `unsafe` is strictly scoped to pinned `fixed` buffer pointers for SIMD/vectorized luma
 //! conversion and tight inner loops over already-validated image dimensions.
 
+import core.mem
 import core.simd
 
 const BLOCK_SIZE_POWER: I64 = 3
@@ -11,8 +12,13 @@ const BLOCK_SIZE_MASK: I64 = 7
 const MINIMUM_DIMENSION: I64 = 40
 const MIN_DYNAMIC_RANGE: I64 = 24
 
+@NoGC
+fun IsLittleEndianTarget() -> Bool {
+	BuildTarget.ARCH == .X86_64 || BuildTarget.ARCH == .AArch64 || BuildTarget.ARCH == .Wasm32
+}
+
 /// Converts an RGBA8 row slice into 8-bit grayscale luma using fixed-point BT.601
-/// `(77 * R + 150 * G + 29 * B) >> 8`, accelerated with `core.simd.I32x4` and scalar tail.
+/// `(77 * R + 150 * G + 29 * B) >> 8`, accelerated with `core.simd.I32x4` and packed U32 loads.
 @NoGC
 fun RgbaRowToLumaRaw(src: *U8, dst: *U8, width: I64) {
 	let wR = simd.I32x4.Splat(77i32)
@@ -20,34 +26,69 @@ fun RgbaRowToLumaRaw(src: *U8, dst: *U8, width: I64) {
 	let wB = simd.I32x4.Splat(29i32)
 	var x: I64 = 0
 	let simdEnd = width - width % 4
+	let le = IsLittleEndianTarget()
 	// SAFETY: Caller validates src has >= width * 4 readable bytes and dst has >= width writable bytes.
 	unsafe {
-		for x < simdEnd {
-			let base = x * 4
-			let rv = simd.I32x4.New(
-				*(src + base) as I32,
-				*(src + base + 4) as I32,
-				*(src + base + 8) as I32,
-				*(src + base + 12) as I32,
-			)
-			let gv = simd.I32x4.New(
-				*(src + base + 1) as I32,
-				*(src + base + 5) as I32,
-				*(src + base + 9) as I32,
-				*(src + base + 13) as I32,
-			)
-			let bv = simd.I32x4.New(
-				*(src + base + 2) as I32,
-				*(src + base + 6) as I32,
-				*(src + base + 10) as I32,
-				*(src + base + 14) as I32,
-			)
-			let yv = rv * wR + gv * wG + bv * wB
-			*(dst + x) = (yv.x0 >> 8i32) as U8
-			*(dst + x + 1) = (yv.x1 >> 8i32) as U8
-			*(dst + x + 2) = (yv.x2 >> 8i32) as U8
-			*(dst + x + 3) = (yv.x3 >> 8i32) as U8
-			x += 4
+		if le {
+			for x < simdEnd {
+				let base = x * 4
+				let p0 = mem.ReadUnaligned[U32]((src + base) as *U32)
+				let p1 = mem.ReadUnaligned[U32]((src + base + 4) as *U32)
+				let p2 = mem.ReadUnaligned[U32]((src + base + 8) as *U32)
+				let p3 = mem.ReadUnaligned[U32]((src + base + 12) as *U32)
+				let rv = simd.I32x4.New(
+					(p0 & 0xFFu32) as I32,
+					(p1 & 0xFFu32) as I32,
+					(p2 & 0xFFu32) as I32,
+					(p3 & 0xFFu32) as I32,
+				)
+				let gv = simd.I32x4.New(
+					((p0 >> 8u32) & 0xFFu32) as I32,
+					((p1 >> 8u32) & 0xFFu32) as I32,
+					((p2 >> 8u32) & 0xFFu32) as I32,
+					((p3 >> 8u32) & 0xFFu32) as I32,
+				)
+				let bv = simd.I32x4.New(
+					((p0 >> 16u32) & 0xFFu32) as I32,
+					((p1 >> 16u32) & 0xFFu32) as I32,
+					((p2 >> 16u32) & 0xFFu32) as I32,
+					((p3 >> 16u32) & 0xFFu32) as I32,
+				)
+				let yv = rv * wR + gv * wG + bv * wB
+				*(dst + x) = (yv.x0 >> 8i32) as U8
+				*(dst + x + 1) = (yv.x1 >> 8i32) as U8
+				*(dst + x + 2) = (yv.x2 >> 8i32) as U8
+				*(dst + x + 3) = (yv.x3 >> 8i32) as U8
+				x += 4
+			}
+		} else {
+			for x < simdEnd {
+				let base = x * 4
+				let rv = simd.I32x4.New(
+					*(src + base) as I32,
+					*(src + base + 4) as I32,
+					*(src + base + 8) as I32,
+					*(src + base + 12) as I32,
+				)
+				let gv = simd.I32x4.New(
+					*(src + base + 1) as I32,
+					*(src + base + 5) as I32,
+					*(src + base + 9) as I32,
+					*(src + base + 13) as I32,
+				)
+				let bv = simd.I32x4.New(
+					*(src + base + 2) as I32,
+					*(src + base + 6) as I32,
+					*(src + base + 10) as I32,
+					*(src + base + 14) as I32,
+				)
+				let yv = rv * wR + gv * wG + bv * wB
+				*(dst + x) = (yv.x0 >> 8i32) as U8
+				*(dst + x + 1) = (yv.x1 >> 8i32) as U8
+				*(dst + x + 2) = (yv.x2 >> 8i32) as U8
+				*(dst + x + 3) = (yv.x3 >> 8i32) as U8
+				x += 4
+			}
 		}
 		for x < width {
 			let base = x * 4
