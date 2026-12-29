@@ -141,3 +141,150 @@ fun TestItfAndAllowedLengthsAntiShortRead(t: ^testing.Test) {
 	t.Equal(okShort.format, .Itf)
 	t.Equal(okShort.text, "1234")
 }
+
+fun FlipModuleRange(code: LinearCode, startIdx: I64, endIdx: I64) -> LinearCode {
+	let mods: List[Bool] = []
+	var i: I64 = 0
+	for i < code.modules.Len() {
+		let m = code.modules[i]
+		if i >= startIdx && i < endIdx {
+			mods.Push(!m)
+		} else {
+			mods.Push(m)
+		}
+		i += 1
+	}
+	LinearCode{ format: code.format; text: code.text; modules: mods }
+}
+
+@Test
+fun TestVersionAndEanUpcMalformedChecksumBoundaries(t: ^testing.Test) {
+	t.Equal(VERSION, "0.1.2")
+
+	// VerifyMod10 boundary cases
+	t.Assert(!VerifyMod10("".Bytes()))
+	t.Assert(!VerifyMod10("0".Bytes()))
+	t.Assert(!VerifyMod10("1234567a".Bytes()))
+	t.Assert(VerifyMod10("96385074".Bytes()))
+	t.Assert(!VerifyMod10("96385075".Bytes()))
+
+	// Wrong lengths & non-digits rejected with .InvalidInput
+	t.Equal(t.AssertErr(EncodeEan13("")).kind, .InvalidInput)
+	t.Equal(t.AssertErr(EncodeEan13("12345678901")).kind, .InvalidInput)
+	t.Equal(t.AssertErr(EncodeEan13("12345678901234")).kind, .InvalidInput)
+	t.Equal(t.AssertErr(EncodeEan13("69012345678a")).kind, .InvalidInput)
+	t.Equal(t.AssertErr(EncodeEan8("123456")).kind, .InvalidInput)
+	t.Equal(t.AssertErr(EncodeEan8("96385079")).kind, .Checksum)
+	t.Equal(t.AssertErr(EncodeUpcA("0360002914")).kind, .InvalidInput)
+	t.Equal(t.AssertErr(EncodeUpcA("036000291459")).kind, .Checksum)
+	t.Equal(t.AssertErr(EncodeUpcE("21234565")).kind, .InvalidInput) // number system must be 0 or 1
+	t.Equal(t.AssertErr(EncodeUpcE("0123456")).kind, .InvalidInput)
+
+	// Corrupted check-digit modules in EAN-13 must fail Mod-10 verification on decode
+	let ean13 = t.AssertOk(EncodeEan13("690123456789"))
+	let corrupted = FlipModuleRange(ean13, ean13.modules.Len() - 10, ean13.modules.Len() - 4)
+	let corruptImg = t.AssertOk(ToRgba1D(corrupted, 3, 50, 14))
+	let opts = DecodeOptions.Default()
+	t.Equal(t.AssertErr(DecodeRgba(corruptImg, opts)).kind, .NotFound)
+}
+
+@Test
+fun TestCode128MalformedOverflowAndChecksumTamper(t: ^testing.Test) {
+	t.Equal(t.AssertErr(EncodeCode128("")).kind, .InvalidInput)
+	t.Equal(t.AssertErr(EncodeCode128("hello世界")).kind, .InvalidInput)
+
+	// > 200 bytes rejected with .LimitExceeded
+	let sb = StringBuilder.New()
+	var i: I64 = 0
+	for i < 201 {
+		sb.AppendByte(b'A')
+		i += 1
+	}
+	t.Equal(t.AssertErr(EncodeCode128(sb.Build())).kind, .LimitExceeded)
+
+	// Control characters (Set A) + mixed Set C digits + lowercase (Set B) round-trip
+	let setAInput = "\x01AB123456xy"
+	let c128 = t.AssertOk(EncodeCode128(setAInput))
+	let img = t.AssertOk(ToRgba1D(c128, 3, 50, 14))
+	let dec = t.AssertOk(DecodeRgba(img, DecodeOptions.Default()))
+	t.Equal(dec.format, .Code128)
+	t.Equal(dec.text, setAInput)
+
+	// Tampering with Mod-103 check symbol near the stop bar must fail decode cleanly
+	let badCheck = FlipModuleRange(c128, c128.modules.Len() - 24, c128.modules.Len() - 15)
+	let badImg = t.AssertOk(ToRgba1D(badCheck, 3, 50, 14))
+	t.Equal(t.AssertErr(DecodeRgba(badImg, DecodeOptions.Default())).kind, .NotFound)
+}
+
+@Test
+fun TestItfAndCodabarMalformedChecksumAndFuzzBounds(t: ^testing.Test) {
+	// ITF / ITF-14 input & checksum validation
+	t.Equal(t.AssertErr(EncodeItf("")).kind, .InvalidInput)
+	t.Equal(t.AssertErr(EncodeItf("123")).kind, .InvalidInput)
+	t.Equal(t.AssertErr(EncodeItf("12ab")).kind, .InvalidInput)
+	t.Equal(t.AssertErr(EncodeItf14("100123456789")).kind, .InvalidInput)
+	let goodItf14 = t.AssertOk(EncodeItf14("1001234567890"))
+	let badChkDigit = if goodItf14.text.ByteAt(13) == b'0' {
+		"1"
+	} else {
+		"0"
+	}
+	let badItf14Str = goodItf14.text.Slice(0, 13) + badChkDigit
+	t.Equal(t.AssertErr(EncodeItf14(badItf14Str)).kind, .Checksum)
+
+	// Oversized ITF (>200 digits) and Codabar (>200 chars) rejected with .LimitExceeded
+	let sbItf = StringBuilder.New()
+	var i: I64 = 0
+	for i < 202 {
+		sbItf.AppendByte(b'0')
+		i += 1
+	}
+	t.Equal(t.AssertErr(EncodeItf(sbItf.Build())).kind, .LimitExceeded)
+
+	let sbCb = StringBuilder.New()
+	sbCb.AppendByte(b'A')
+	i = 0
+	for i < 200 {
+		sbCb.AppendByte(b'1')
+		i += 1
+	}
+	sbCb.AppendByte(b'B')
+	t.Equal(t.AssertErr(EncodeCodabar(sbCb.Build())).kind, .LimitExceeded)
+
+	// Codabar interior start/stop char rejected
+	t.Equal(t.AssertErr(EncodeCodabar("A12B34C")).kind, .InvalidInput)
+	t.Equal(t.AssertErr(EncodeCodabar("A")).kind, .InvalidInput)
+
+	// Render a 14-digit ITF with invalid Mod-10 checksum: must NOT decode as .Itf14
+	let badItfCode = t.AssertOk(EncodeItf(badItf14Str))
+	let badItfImg = t.AssertOk(ToRgba1D(badItfCode, 3, 50, 14))
+	var onlyItf14 = DecodeOptions.Default()
+	onlyItf14.formats = [.Itf14]
+	t.Equal(t.AssertErr(DecodeRgba(badItfImg, onlyItf14)).kind, .NotFound)
+
+	// Fuzz truncated/adversarial run arrays directly across all 1D row decoders (zero panics)
+	let opts = DecodeOptions.Default()
+	var seed: U64 = 0x123456789ABCDEF0u64
+	var caseIdx: I64 = 0
+	for caseIdx < 64 {
+		seed = seed * 6364136223846793005u64 + 1442695040888963407u64
+		let rLen = (seed % 70u64) as I64
+		let runs: List[I32] = []
+		let starts: List[I32] = []
+		var x: I32 = 0i32
+		var k: I64 = 0
+		for k < rLen {
+			seed = seed * 6364136223846793005u64 + 1442695040888963407u64
+			let w = (seed % 12u64 + 1u64) as I32
+			starts.Push(x)
+			runs.Push(w)
+			x += w
+			k += 1
+		}
+		_ = DecodeEanUpcRow(runs.AsSlice(), starts.AsSlice(), 10, x as I64, false, opts)
+		_ = DecodeCode128Row(runs.AsSlice(), starts.AsSlice(), 10, x as I64, false, opts)
+		_ = DecodeItfRow(runs.AsSlice(), starts.AsSlice(), 10, x as I64, false, opts)
+		_ = DecodeCodabarRow(runs.AsSlice(), starts.AsSlice(), 10, x as I64, false, opts)
+		caseIdx += 1
+	}
+}

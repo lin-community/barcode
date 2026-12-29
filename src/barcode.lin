@@ -1,7 +1,7 @@
 //! High-level public entrypoints for `lin-community/barcode`.
 
 /// Package version constant synchronized with `lin.toml`.
-pub const VERSION: String = "0.1.0"
+pub const VERSION: String = "0.1.2"
 
 /// Encodes a 1D barcode using the requested Phase 1 linear `BarcodeFormat`.
 pub fun Encode1D(format: BarcodeFormat, input: String) -> LinearCode ! BarcodeError {
