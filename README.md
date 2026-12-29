@@ -1,5 +1,7 @@
 # barcode
 
+English | [简体中文](README.zh-CN.md)
+
 Pure-Lin, zero-dependency, ZXing-grade QR Code (V1–40) and 1D barcode encoder/decoder with `core.simd` RGBA-to-luma preprocessing, 8×8 `HybridBinarizer`, perspective Homography, Berlekamp-Massey/Forney Reed-Solomon error correction, 6 business payload protocols, and safe SVG/ASCII/RGBA8 renderers.
 
 - **100% `[pure]`** — zero FFI, zero external dependencies (`core.simd`, `core.math`, `std.strings` only).

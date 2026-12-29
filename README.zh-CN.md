@@ -1,5 +1,7 @@
 # barcode
 
+[English](README.md) | 简体中文
+
 纯 Lin、零依赖、对标 ZXing 的全能二维码（QR Code V1–40）与一维条码编解码引擎，内置 `core.simd` RGBA 转灰度预处理、8×8 `HybridBinarizer`、透视单应性变换（Homography）、Berlekamp-Massey + Chien + Forney GF(256) Reed-Solomon 纠错、6 大业务载荷协议与安全 SVG/ASCII/RGBA8 渲染器。
 
 - **100% `[pure]`** —— 零 FFI、零外部依赖（仅使用 `core.simd`、`core.math`、`std.strings`）。
