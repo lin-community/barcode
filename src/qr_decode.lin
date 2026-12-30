@@ -52,13 +52,81 @@ def BitReader {
 	}
 }
 
-/// Builds a function-pattern mask grid (1 = function module, 0 = data/ECC module).
-fun BuildFunctionMask(version: I64) -> List[U8] {
+/// Marks QR function-pattern modules (1 = function, 0 = data/ECC) directly into `isFunc`.
+@NoGC
+fun FillQrFunctionMask(isFunc: Slice[U8], version: I64) {
 	let size = version * 4 + 17
-	var dummy = NewBitMatrix(size, size)
-	var isFunc = NewZeroU8(size * size)
-	DrawQrFunctionPatterns(var dummy, var isFunc, version)
-	isFunc
+	// Timing patterns.
+	var i: I64 = 0
+	for i < size {
+		isFunc[i * size + 6] = 1u8
+		isFunc[6 * size + i] = 1u8
+		i += 1
+	}
+	// Three 9x9 finder+separator regions (clamped to matrix bounds).
+	var y: I64 = 0
+	for y < 9 {
+		var x: I64 = 0
+		for x < 9 {
+			isFunc[y * size + x] = 1u8
+			x += 1
+		}
+		y += 1
+	}
+	y = 0
+	for y < 9 {
+		var x = size - 8
+		for x < size {
+			isFunc[y * size + x] = 1u8
+			x += 1
+		}
+		y += 1
+	}
+	y = size - 8
+	for y < size {
+		var x: I64 = 0
+		for x < 9 {
+			isFunc[y * size + x] = 1u8
+			x += 1
+		}
+		y += 1
+	}
+	// Alignment patterns (5x5).
+	let numAlign = QrAlignCount(version)
+	var a: I64 = 0
+	for a < numAlign {
+		let cx = QrAlignPos(version, a)
+		var b: I64 = 0
+		for b < numAlign {
+			let skip = (a == 0 && b == 0) || (a == 0 && b == numAlign - 1) || (a == numAlign - 1 && b == 0)
+			if !skip {
+				let cy = QrAlignPos(version, b)
+				var dy: I64 = -2
+				for dy <= 2 {
+					let rowOff = (cy + dy) * size
+					isFunc[rowOff + cx - 2] = 1u8
+					isFunc[rowOff + cx - 1] = 1u8
+					isFunc[rowOff + cx] = 1u8
+					isFunc[rowOff + cx + 1] = 1u8
+					isFunc[rowOff + cx + 2] = 1u8
+					dy += 1
+				}
+			}
+			b += 1
+		}
+		a += 1
+	}
+	// Version info for versions 7..40 (3x6 blocks).
+	if version >= 7 {
+		var bit: I64 = 0
+		for bit < 18 {
+			let vx = size - 11 + bit % 3
+			let vy = bit / 3
+			isFunc[vy * size + vx] = 1u8
+			isFunc[vx * size + vy] = 1u8
+			bit += 1
+		}
+	}
 }
 
 struct ParsedFormat {
@@ -161,10 +229,10 @@ fun ReadVersion(grid: BitMatrix) -> ?I64 {
 	.Some(prov)
 }
 
-/// Extracts raw interleaved codewords from `grid` after unmasking with `mask`.
-fun ReadCodewords(grid: BitMatrix, version: I64, mask: I64) -> List[U8] {
+/// Extracts raw interleaved codewords from `grid` after unmasking with `mask` using `isFunc`.
+fun ReadCodewordsWithMask(grid: BitMatrix, isFunc: Slice[U8], version: I64, mask: I64) -> List[U8] {
 	let size = grid.width
-	let isFunc = BuildFunctionMask(version)
+	let gridBits = grid.bits.AsSlice()
 	let total = QrTotalCodewords(version)
 	let result = List[U8].WithCapacity(total)
 	var curByte: U8 = 0u8
@@ -174,15 +242,16 @@ fun ReadCodewords(grid: BitMatrix, version: I64, mask: I64) -> List[U8] {
 		if right == 6 {
 			right = 5
 		}
+		let upward = (right + 1 & 2) == 0
 		var vert: I64 = 0
 		for vert < size {
+			let y = if upward { size - 1 - vert } else { vert }
+			let rowOff = y * size
 			var j: I64 = 0
 			for j < 2 {
 				let x = right - j
-				let upward = (right + 1 & 2) == 0
-				let y = if upward { size - 1 - vert } else { vert }
-				if isFunc[y * size + x] == 0u8 && result.Len() < total {
-					var bit = MatrixGet(grid, x, y)
+				if isFunc[rowOff + x] == 0u8 && result.Len() < total {
+					var bit = gridBits[rowOff + x] != 0u8
 					if QrMaskBit(mask, x, y) {
 						bit = !bit
 					}
@@ -203,6 +272,21 @@ fun ReadCodewords(grid: BitMatrix, version: I64, mask: I64) -> List[U8] {
 	result
 }
 
+/// Extracts raw interleaved codewords from `grid` after unmasking with `mask`.
+fun ReadCodewords(grid: BitMatrix, version: I64, mask: I64) -> List[U8] {
+	let size = grid.width
+	if version <= 14 {
+		let stackMask: Array[U8, 5329] = Array.Zero()
+		let isFunc = stackMask.AsSlice()[0..size * size]
+		FillQrFunctionMask(isFunc, version)
+		return ReadCodewordsWithMask(grid, isFunc, version, mask)
+	}
+	let heapMask = NewZeroU8(size * size)
+	let isFunc = heapMask.AsSlice()
+	FillQrFunctionMask(isFunc, version)
+	ReadCodewordsWithMask(grid, isFunc, version, mask)
+}
+
 /// Deinterleaves raw codewords into EC blocks, applies RS error correction, and returns data bytes.
 fun DeinterleaveAndCorrect(raw: Slice[U8], version: I64, level: QrEcLevel) -> List[U8] ! BarcodeError {
 	let levelIdx = QrLevelIndex(level)
@@ -215,64 +299,39 @@ fun DeinterleaveAndCorrect(raw: Slice[U8], version: I64, level: QrEcLevel) -> Li
 	let numShortBlocks = numBlocks - totalCode % numBlocks
 	let shortBlockLen = totalCode / numBlocks
 	let shortDataLen = shortBlockLen - eccLen
-
-	let blocks: List[List[U8]] = []
-	var b: I64 = 0
-	for b < numBlocks {
-		let len = if b < numShortBlocks {
-			shortBlockLen
-		} else {
-			shortBlockLen + 1
-		}
-		blocks.Push(NewZeroU8(len))
-		b += 1
-	}
-
-	var idx: I64 = 0
-	var col: I64 = 0
-	for col < shortDataLen {
-		b = 0
-		for b < numBlocks {
-			blocks[b][col] = raw[idx]
-			idx += 1
-			b += 1
-		}
-		col += 1
-	}
-	b = numShortBlocks
-	for b < numBlocks {
-		blocks[b][shortDataLen] = raw[idx]
-		idx += 1
-		b += 1
-	}
-	col = 0
-	for col < eccLen {
-		b = 0
-		for b < numBlocks {
-			let dataLen = if b < numShortBlocks {
-				shortDataLen
-			} else {
-				shortDataLen + 1
-			}
-			blocks[b][dataLen + col] = raw[idx]
-			idx += 1
-			b += 1
-		}
-		col += 1
-	}
+	let eccBase = shortDataLen * numBlocks + (numBlocks - numShortBlocks)
 
 	let dataOut = List[U8].WithCapacity(QrDataCodewords(version, levelIdx))
-	b = 0
+	let blkArr: Array[U8, 256] = Array.Zero()
+	let blkFull = blkArr.AsSlice()
+	var b: I64 = 0
 	for b < numBlocks {
-		var blk = blocks[b]
-		match RsDecode(var blk, eccLen) {
-			.Ok(_) => {}
-			.Err(e) => return .Err(e)
-		}
 		let dataLen = if b < numShortBlocks {
 			shortDataLen
 		} else {
 			shortDataLen + 1
+		}
+		let blockLen = dataLen + eccLen
+		if blockLen > 255 {
+			return .Err(BarcodeError.Format("qr: RS block length exceeds 255"))
+		}
+		var col: I64 = 0
+		for col < shortDataLen {
+			blkFull[col] = raw[col * numBlocks + b]
+			col += 1
+		}
+		if b >= numShortBlocks {
+			blkFull[shortDataLen] = raw[shortDataLen * numBlocks + (b - numShortBlocks)]
+		}
+		col = 0
+		for col < eccLen {
+			blkFull[dataLen + col] = raw[eccBase + col * numBlocks + b]
+			col += 1
+		}
+		let blk = blkFull[0..blockLen]
+		match RsDecodeSlice(blk, eccLen) {
+			.Ok(_) => {}
+			.Err(e) => return .Err(e)
 		}
 		var i: I64 = 0
 		for i < dataLen {
@@ -287,7 +346,7 @@ fun DeinterleaveAndCorrect(raw: Slice[U8], version: I64, level: QrEcLevel) -> Li
 /// Decodes QR data codewords into raw payload bytes and UTF-8 text (Numeric/Alnum/Byte/ECI/FNC1/Kanji).
 fun DecodeQrSegments(data: Slice[U8], version: I64) -> DecodedSegments ! BarcodeError {
 	var br = BitReader.New(data)
-	let out: List[U8] = []
+	let out = List[U8].WithCapacity(data.Len())
 	var hasFnc1 = false
 	var tier: I64 = 0
 	if version >= 10 && version <= 26 {
@@ -547,17 +606,7 @@ pub fun DecodeMultiQrFromBits(m: BitMatrix, opts: DecodeOptions, maxOut: I64) ->
 						let bl = trip.bl
 						let dim = EstimateQrDimension(tl, tr, bl)
 						if dim >= 21 && dim <= 177 {
-							let corners = ComputeQrCorners(tl, tr, bl, dim)
-							let quad = QrQuad{
-								tl: tl
-								tr: tr
-								bl: bl
-								brCorner: corners[2]
-								tlCorner: corners[0]
-								trCorner: corners[1]
-								blCorner: corners[3]
-								dimension: dim
-							}
+							let zeroPt = Point{ x: 0.0 as F32; y: 0.0 as F32 }
 							var decoded = false
 							// Try estimated dimension and neighboring ±4 dimensions for slight tilt.
 							var delta: I64 = 0
@@ -576,10 +625,10 @@ pub fun DecodeMultiQrFromBits(m: BitMatrix, opts: DecodeOptions, maxOut: I64) ->
 										tl: tl
 										tr: tr
 										bl: bl
-										brCorner: quad.brCorner
-										tlCorner: quad.tlCorner
-										trCorner: quad.trCorner
-										blCorner: quad.blCorner
+										brCorner: zeroPt
+										tlCorner: zeroPt
+										trCorner: zeroPt
+										blCorner: zeroPt
 										dimension: tryDim
 									}
 									match SampleQrGrid(m, tryQuad) {

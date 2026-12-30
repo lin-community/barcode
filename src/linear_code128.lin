@@ -11,44 +11,9 @@ const C128_CODE_CODE_A: I64 = 101
 const C128_CODE_SHIFT: I64 = 98
 
 // 106 symbols x 6 widths (sum = 11 each); STOP (106) is [2,3,3,1,1,1,2] (sum = 13).
-const C128_PATTERNS: Slice[U8] = [
-	2u8, 1u8, 2u8, 2u8, 2u8, 2u8, 2u8, 2u8, 2u8, 1u8, 2u8, 2u8, 2u8, 2u8, 2u8, 2u8, 2u8, 1u8, 1u8,
-	2u8, 1u8, 2u8, 2u8, 3u8, 1u8, 2u8, 1u8, 3u8, 2u8, 2u8, 1u8, 3u8, 1u8, 2u8, 2u8, 2u8, 1u8, 2u8,
-	2u8, 2u8, 1u8, 3u8, 1u8, 2u8, 2u8, 3u8, 1u8, 2u8, 1u8, 3u8, 2u8, 2u8, 1u8, 2u8, 2u8, 2u8, 1u8,
-	2u8, 1u8, 3u8, 2u8, 2u8, 1u8, 3u8, 1u8, 2u8, 2u8, 3u8, 1u8, 2u8, 1u8, 2u8, 1u8, 1u8, 2u8, 2u8,
-	3u8, 2u8, 1u8, 2u8, 2u8, 1u8, 3u8, 2u8, 1u8, 2u8, 2u8, 2u8, 3u8, 1u8, 1u8, 1u8, 3u8, 2u8, 2u8,
-	2u8, 1u8, 2u8, 3u8, 1u8, 2u8, 2u8, 1u8, 2u8, 3u8, 2u8, 2u8, 1u8, 2u8, 2u8, 3u8, 2u8, 1u8, 1u8,
-	2u8, 2u8, 1u8, 1u8, 3u8, 2u8, 2u8, 2u8, 1u8, 2u8, 3u8, 1u8, 2u8, 1u8, 3u8, 2u8, 1u8, 2u8, 2u8,
-	2u8, 3u8, 1u8, 1u8, 2u8, 3u8, 1u8, 2u8, 1u8, 3u8, 1u8, 3u8, 1u8, 1u8, 2u8, 2u8, 2u8, 3u8, 2u8,
-	1u8, 1u8, 2u8, 2u8, 3u8, 2u8, 1u8, 2u8, 2u8, 1u8, 3u8, 1u8, 2u8, 2u8, 1u8, 2u8, 3u8, 2u8, 2u8,
-	1u8, 1u8, 2u8, 3u8, 2u8, 2u8, 2u8, 1u8, 1u8, 2u8, 1u8, 2u8, 1u8, 2u8, 3u8, 2u8, 1u8, 2u8, 3u8,
-	2u8, 1u8, 2u8, 3u8, 2u8, 1u8, 2u8, 1u8, 1u8, 1u8, 1u8, 3u8, 2u8, 3u8, 1u8, 3u8, 1u8, 1u8, 2u8,
-	3u8, 1u8, 3u8, 1u8, 3u8, 2u8, 1u8, 1u8, 1u8, 2u8, 3u8, 1u8, 3u8, 1u8, 3u8, 2u8, 1u8, 1u8, 3u8,
-	1u8, 3u8, 2u8, 3u8, 1u8, 1u8, 2u8, 1u8, 1u8, 3u8, 1u8, 3u8, 2u8, 3u8, 1u8, 1u8, 1u8, 3u8, 2u8,
-	3u8, 1u8, 3u8, 1u8, 1u8, 1u8, 1u8, 2u8, 1u8, 3u8, 3u8, 1u8, 1u8, 2u8, 3u8, 3u8, 1u8, 1u8, 3u8,
-	2u8, 1u8, 3u8, 1u8, 1u8, 1u8, 3u8, 1u8, 2u8, 3u8, 1u8, 1u8, 3u8, 3u8, 2u8, 1u8, 1u8, 3u8, 3u8,
-	1u8, 2u8, 1u8, 3u8, 1u8, 3u8, 1u8, 2u8, 1u8, 2u8, 1u8, 1u8, 3u8, 3u8, 1u8, 2u8, 3u8, 1u8, 1u8,
-	3u8, 1u8, 2u8, 1u8, 3u8, 1u8, 1u8, 3u8, 2u8, 1u8, 3u8, 3u8, 1u8, 1u8, 2u8, 1u8, 3u8, 1u8, 3u8,
-	1u8, 3u8, 1u8, 1u8, 1u8, 2u8, 3u8, 3u8, 1u8, 1u8, 3u8, 2u8, 1u8, 3u8, 3u8, 1u8, 1u8, 2u8, 1u8,
-	3u8, 1u8, 2u8, 1u8, 1u8, 3u8, 3u8, 1u8, 2u8, 3u8, 1u8, 1u8, 3u8, 3u8, 2u8, 1u8, 1u8, 1u8, 3u8,
-	1u8, 4u8, 1u8, 1u8, 1u8, 2u8, 2u8, 1u8, 4u8, 1u8, 1u8, 4u8, 3u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8,
-	1u8, 2u8, 2u8, 4u8, 1u8, 1u8, 1u8, 4u8, 2u8, 2u8, 1u8, 2u8, 1u8, 1u8, 2u8, 4u8, 1u8, 2u8, 1u8,
-	4u8, 2u8, 1u8, 1u8, 4u8, 1u8, 1u8, 2u8, 2u8, 1u8, 4u8, 1u8, 2u8, 2u8, 1u8, 1u8, 1u8, 2u8, 2u8,
-	1u8, 4u8, 1u8, 1u8, 2u8, 4u8, 1u8, 2u8, 1u8, 2u8, 2u8, 1u8, 1u8, 4u8, 1u8, 2u8, 2u8, 4u8, 1u8,
-	1u8, 1u8, 4u8, 2u8, 1u8, 1u8, 2u8, 1u8, 4u8, 2u8, 2u8, 1u8, 1u8, 2u8, 4u8, 1u8, 2u8, 1u8, 1u8,
-	2u8, 2u8, 1u8, 1u8, 1u8, 4u8, 4u8, 1u8, 3u8, 1u8, 1u8, 1u8, 2u8, 4u8, 1u8, 1u8, 1u8, 2u8, 1u8,
-	3u8, 4u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 2u8, 4u8, 2u8, 1u8, 2u8, 1u8, 1u8, 4u8, 2u8, 1u8, 2u8,
-	1u8, 2u8, 4u8, 1u8, 1u8, 1u8, 4u8, 2u8, 1u8, 2u8, 1u8, 2u8, 4u8, 1u8, 1u8, 2u8, 1u8, 2u8, 4u8,
-	2u8, 1u8, 1u8, 4u8, 1u8, 1u8, 2u8, 1u8, 2u8, 4u8, 2u8, 1u8, 1u8, 1u8, 2u8, 4u8, 2u8, 1u8, 2u8,
-	1u8, 1u8, 2u8, 1u8, 2u8, 1u8, 4u8, 1u8, 2u8, 1u8, 4u8, 1u8, 2u8, 1u8, 4u8, 1u8, 2u8, 1u8, 2u8,
-	1u8, 1u8, 1u8, 1u8, 1u8, 4u8, 3u8, 1u8, 1u8, 1u8, 3u8, 4u8, 1u8, 1u8, 3u8, 1u8, 1u8, 4u8, 1u8,
-	1u8, 1u8, 4u8, 1u8, 1u8, 3u8, 1u8, 1u8, 4u8, 3u8, 1u8, 1u8, 4u8, 1u8, 1u8, 1u8, 1u8, 3u8, 4u8,
-	1u8, 1u8, 3u8, 1u8, 1u8, 1u8, 1u8, 3u8, 1u8, 4u8, 1u8, 1u8, 1u8, 4u8, 1u8, 3u8, 1u8, 3u8, 1u8,
-	1u8, 1u8, 4u8, 1u8, 4u8, 1u8, 1u8, 1u8, 3u8, 1u8, 2u8, 1u8, 1u8, 4u8, 1u8, 2u8, 2u8, 1u8, 1u8,
-	2u8, 1u8, 4u8, 2u8, 1u8, 1u8, 2u8, 3u8, 2u8,
-]
+const C128_PATTERNS: Slice[U8] = b"\x02\x01\x02\x02\x02\x02\x02\x02\x02\x01\x02\x02\x02\x02\x02\x02\x02\x01\x01\x02\x01\x02\x02\x03\x01\x02\x01\x03\x02\x02\x01\x03\x01\x02\x02\x02\x01\x02\x02\x02\x01\x03\x01\x02\x02\x03\x01\x02\x01\x03\x02\x02\x01\x02\x02\x02\x01\x02\x01\x03\x02\x02\x01\x03\x01\x02\x02\x03\x01\x02\x01\x02\x01\x01\x02\x02\x03\x02\x01\x02\x02\x01\x03\x02\x01\x02\x02\x02\x03\x01\x01\x01\x03\x02\x02\x02\x01\x02\x03\x01\x02\x02\x01\x02\x03\x02\x02\x01\x02\x02\x03\x02\x01\x01\x02\x02\x01\x01\x03\x02\x02\x02\x01\x02\x03\x01\x02\x01\x03\x02\x01\x02\x02\x02\x03\x01\x01\x02\x03\x01\x02\x01\x03\x01\x03\x01\x01\x02\x02\x02\x03\x02\x01\x01\x02\x02\x03\x02\x01\x02\x02\x01\x03\x01\x02\x02\x01\x02\x03\x02\x02\x01\x01\x02\x03\x02\x02\x02\x01\x01\x02\x01\x02\x01\x02\x03\x02\x01\x02\x03\x02\x01\x02\x03\x02\x01\x02\x01\x01\x01\x01\x03\x02\x03\x01\x03\x01\x01\x02\x03\x01\x03\x01\x03\x02\x01\x01\x01\x02\x03\x01\x03\x01\x03\x02\x01\x01\x03\x01\x03\x02\x03\x01\x01\x02\x01\x01\x03\x01\x03\x02\x03\x01\x01\x01\x03\x02\x03\x01\x03\x01\x01\x01\x01\x02\x01\x03\x03\x01\x01\x02\x03\x03\x01\x01\x03\x02\x01\x03\x01\x01\x01\x03\x01\x02\x03\x01\x01\x03\x03\x02\x01\x01\x03\x03\x01\x02\x01\x03\x01\x03\x01\x02\x01\x02\x01\x01\x03\x03\x01\x02\x03\x01\x01\x03\x01\x02\x01\x03\x01\x01\x03\x02\x01\x03\x03\x01\x01\x02\x01\x03\x01\x03\x01\x03\x01\x01\x01\x02\x03\x03\x01\x01\x03\x02\x01\x03\x03\x01\x01\x02\x01\x03\x01\x02\x01\x01\x03\x03\x01\x02\x03\x01\x01\x03\x03\x02\x01\x01\x01\x03\x01\x04\x01\x01\x01\x02\x02\x01\x04\x01\x01\x04\x03\x01\x01\x01\x01\x01\x01\x01\x02\x02\x04\x01\x01\x01\x04\x02\x02\x01\x02\x01\x01\x02\x04\x01\x02\x01\x04\x02\x01\x01\x04\x01\x01\x02\x02\x01\x04\x01\x02\x02\x01\x01\x01\x02\x02\x01\x04\x01\x01\x02\x04\x01\x02\x01\x02\x02\x01\x01\x04\x01\x02\x02\x04\x01\x01\x01\x04\x02\x01\x01\x02\x01\x04\x02\x02\x01\x01\x02\x04\x01\x02\x01\x01\x02\x02\x01\x01\x01\x04\x04\x01\x03\x01\x01\x01\x02\x04\x01\x01\x01\x02\x01\x03\x04\x01\x01\x01\x01\x01\x01\x02\x04\x02\x01\x02\x01\x01\x04\x02\x01\x02\x01\x02\x04\x01\x01\x01\x04\x02\x01\x02\x01\x02\x04\x01\x01\x02\x01\x02\x04\x02\x01\x01\x04\x01\x01\x02\x01\x02\x04\x02\x01\x01\x01\x02\x04\x02\x01\x02\x01\x01\x02\x01\x02\x01\x04\x01\x02\x01\x04\x01\x02\x01\x04\x01\x02\x01\x02\x01\x01\x01\x01\x01\x04\x03\x01\x01\x01\x03\x04\x01\x01\x03\x01\x01\x04\x01\x01\x01\x04\x01\x01\x03\x01\x01\x04\x03\x01\x01\x04\x01\x01\x01\x01\x03\x04\x01\x01\x03\x01\x01\x01\x01\x03\x01\x04\x01\x01\x01\x04\x01\x03\x01\x03\x01\x01\x01\x04\x01\x04\x01\x01\x01\x03\x01\x02\x01\x01\x04\x01\x02\x02\x01\x01\x02\x01\x04\x02\x01\x01\x02\x03\x02"
 
-const C128_STOP_PATTERN: Slice[U8] = [2u8, 3u8, 3u8, 1u8, 1u8, 1u8, 2u8]
+const C128_STOP_PATTERN: Slice[U8] = b"\x02\x03\x03\x01\x01\x01\x02"
 
 @NoGC
 fun IsDigitByte(b: U8) -> Bool {
@@ -189,17 +154,81 @@ pub fun EncodeGs1_128(input: String) -> LinearCode ! BarcodeError {
 
 @NoGC
 fun DecodeCode128Symbol(runs: Slice[I32], off: I64) -> I64 {
+	if off < 0 || off + 6 > runs.Len() {
+		return -1
+	}
+	let r0 = runs[off] as I64
+	let r1 = runs[off + 1] as I64
+	let r2 = runs[off + 2] as I64
+	let r3 = runs[off + 3] as I64
+	let r4 = runs[off + 4] as I64
+	let r5 = runs[off + 5] as I64
+	if r0 <= 0 || r1 <= 0 || r2 <= 0 || r3 <= 0 || r4 <= 0 || r5 <= 0 {
+		return -1
+	}
+	let total = r0 + r1 + r2 + r3 + r4 + r5
+	if total < 11 {
+		return -1
+	}
+	// Pure integer equivalent of:
+	//   |r - pat * (total / 11)| <= 0.70 * (total / 11)  <=>  |11*r - pat*total| * 10 <= 7 * total
+	//   sum(|r - pat * total/11|) < 0.25 * total         <=>  sum(|11*r - pat*total|) * 4 < 11 * total
+	let s0 = r0 * 11
+	let s1 = r1 * 11
+	let s2 = r2 * 11
+	let s3 = r3 * 11
+	let s4 = r4 * 11
+	let s5 = r5 * 11
+	let maxInd10 = total * 7
 	var bestCode: I64 = -1
-	var bestVar: F64 = 0.25
+	var bestSum4: I64 = total * 11
+	let pats = C128_PATTERNS
 	var c: I64 = 0
+	var po: I64 = 0
 	for c < 106 {
-		let po = c * 6
-		let dist = PatternDistance(runs, off, C128_PATTERNS[po..po + 6], 6, bestVar, 0.70)
-		if dist >= 0.0 && dist < bestVar {
-			bestVar = dist
-			bestCode = c
+		var d0 = s0 - pats[po] as I64 * total
+		if d0 < 0 {
+			d0 = -d0
+		}
+		if d0 * 10 <= maxInd10 {
+			var d1 = s1 - pats[po + 1] as I64 * total
+			if d1 < 0 {
+				d1 = -d1
+			}
+			if d1 * 10 <= maxInd10 {
+				var d2 = s2 - pats[po + 2] as I64 * total
+				if d2 < 0 {
+					d2 = -d2
+				}
+				if d2 * 10 <= maxInd10 {
+					var d3 = s3 - pats[po + 3] as I64 * total
+					if d3 < 0 {
+						d3 = -d3
+					}
+					if d3 * 10 <= maxInd10 {
+						var d4 = s4 - pats[po + 4] as I64 * total
+						if d4 < 0 {
+							d4 = -d4
+						}
+						if d4 * 10 <= maxInd10 {
+							var d5 = s5 - pats[po + 5] as I64 * total
+							if d5 < 0 {
+								d5 = -d5
+							}
+							if d5 * 10 <= maxInd10 {
+								let sum4 = (d0 + d1 + d2 + d3 + d4 + d5) * 4
+								if sum4 < bestSum4 {
+									bestSum4 = sum4
+									bestCode = c
+								}
+							}
+						}
+					}
+				}
+			}
 		}
 		c += 1
+		po += 6
 	}
 	bestCode
 }
@@ -221,24 +250,26 @@ pub fun DecodeCode128Row(
 	let n = runs.Len()
 	var start: I64 = 1 // Odd index => dark bar.
 	for start + 19 <= n {
-		// Find Start A/B/C.
-		var startCode: I64 = -1
-		var bestVar: F64 = 0.25
-		var cand: I64 = 103
-		for cand <= 105 {
-			let po = cand * 6
-			let dist = PatternDistance(runs, start, C128_PATTERNS[po..po + 6], 6, bestVar, 0.70)
-			if dist >= 0.0 && dist < bestVar {
-				bestVar = dist
-				startCode = cand
+		let startW = SumRuns(runs, start, 6)
+		// Quiet zone before start bar (>= ~3 modules; start symbol is 11 modules).
+		if start > 0 && runs[start - 1] as I64 * 4 >= startW {
+			// Find Start A/B/C.
+			var startCode: I64 = -1
+			var bestVar: F64 = 0.25
+			var cand: I64 = 103
+			for cand <= 105 {
+				let po = cand * 6
+				let dist = PatternDistance(runs, start, C128_PATTERNS[po..po + 6], 6, bestVar, 0.70)
+				if dist >= 0.0 && dist < bestVar {
+					bestVar = dist
+					startCode = cand
+				}
+				cand += 1
 			}
-			cand += 1
-		}
-		if startCode >= 103 {
-			let startW = SumRuns(runs, start, 6)
-			// Quiet zone before start bar (>= ~3 modules; start symbol is 11 modules).
-			if start > 0 && runs[start - 1] as I64 * 4 >= startW {
-				let codes: List[I64] = [startCode]
+			if startCode >= 103 {
+				var codes: Array[I64, 256] = Array.Zero()
+				codes[0] = startCode
+				var codeLen: I64 = 1
 				var pos = start + 6
 				var stopped = false
 				var endRun: I64 = pos
@@ -250,16 +281,17 @@ pub fun DecodeCode128Row(
 						break
 					}
 					let sym = DecodeCode128Symbol(runs, pos)
-					if sym < 0 {
+					if sym < 0 || codeLen >= 256 {
 						break
 					}
-					codes.Push(sym)
+					codes[codeLen] = sym
+					codeLen += 1
 					pos += 6
 				}
-				if stopped && codes.Len() >= 3 {
+				if stopped && codeLen >= 3 {
 					let qzAfterOk = endRun + 1 >= n || runs[endRun + 1] as I64 * 4 >= startW
 					if qzAfterOk {
-						let checkIdx = codes.Len() - 1
+						let checkIdx = codeLen - 1
 						var sum = codes[0]
 						var k: I64 = 1
 						for k < checkIdx {
@@ -267,8 +299,9 @@ pub fun DecodeCode128Row(
 							k += 1
 						}
 						if sum % 103 == codes[checkIdx] {
-							// Decode symbol sequence into bytes.
-							let out: List[U8] = []
+							// Decode symbol sequence into stack buffer.
+							var outBuf: Array[U8, 512] = Array.Zero()
+							var outLen: I64 = 0
 							var curSet = if startCode == 103 {
 								0
 							} else if startCode == 104 {
@@ -279,13 +312,14 @@ pub fun DecodeCode128Row(
 							var isGs1 = false
 							var shiftNext = false
 							k = 1
-							for k < checkIdx {
+							for k < checkIdx && outLen + 2 <= 512 {
 								let sym = codes[k]
 								if sym == C128_CODE_FNC1 {
 									if k == 1 {
 										isGs1 = true
 									} else {
-										out.Push(0x1Du8)
+										outBuf[outLen] = 0x1Du8
+										outLen += 1
 									}
 								} else if sym == 99 && curSet != 2 {
 									curSet = 2
@@ -303,25 +337,28 @@ pub fun DecodeCode128Row(
 										curSet
 									}
 									if useSet == 2 {
-										out.Push((sym / 10) as U8 + b'0')
-										out.Push((sym % 10) as U8 + b'0')
+										outBuf[outLen] = (sym / 10) as U8 + b'0'
+										outBuf[outLen + 1] = (sym % 10) as U8 + b'0'
+										outLen += 2
 									} else if useSet == 0 {
 										if sym < 64 {
-											out.Push((sym + 32) as U8)
+											outBuf[outLen] = (sym + 32) as U8
 										} else {
-											out.Push((sym - 64) as U8)
+											outBuf[outLen] = (sym - 64) as U8
 										}
+										outLen += 1
 									} else {
-										out.Push((sym + 32) as U8)
+										outBuf[outLen] = (sym + 32) as U8
+										outLen += 1
 									}
 								}
 								k += 1
 							}
 							let fmt: BarcodeFormat = if isGs1 { .Gs1_128 } else { .Code128 }
-							if opts.AllowsFormat(fmt) && out.Len() > 0 {
+							if opts.AllowsFormat(fmt) && outLen > 0 {
 								let x0 = starts[start] as I64
 								let x1 = starts[endRun] as I64 + runs[endRun] as I64
-								let txt = String.FromBytes(out.AsSlice())
+								let txt = String.FromBytes(outBuf.AsSlice()[0..outLen])
 								return .Some(MakeLinearResult(fmt, txt, y, x0, x1, reversed, imgWidth, opts.parsePayload))
 							}
 						}

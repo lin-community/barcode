@@ -159,7 +159,7 @@ fun FlipModuleRange(code: LinearCode, startIdx: I64, endIdx: I64) -> LinearCode 
 
 @Test
 fun TestVersionAndEanUpcMalformedChecksumBoundaries(t: ^testing.Test) {
-	t.Equal(VERSION, "0.1.2")
+	t.Equal(VERSION, "0.1.3")
 
 	// VerifyMod10 boundary cases
 	t.Assert(!VerifyMod10("".Bytes()))
@@ -287,4 +287,187 @@ fun TestItfAndCodabarMalformedChecksumAndFuzzBounds(t: ^testing.Test) {
 		_ = DecodeCodabarRow(runs.AsSlice(), starts.AsSlice(), 10, x as I64, false, opts)
 		caseIdx += 1
 	}
+}
+
+@Test
+fun TestSwarLumaBinarizerAndRsEdgeParity(t: ^testing.Test) {
+	// 1. SWAR U64 RgbaToLuma & RgbaToLumaInto bit-exact parity across odd/even widths and padded stride.
+	let widths: List[I64] = [1, 3, 7, 8, 9, 15, 16, 17, 63, 64, 65]
+	var wi: I64 = 0
+	for wi < widths.Len() {
+		let w = widths[wi]
+		let h: I64 = 3
+		let stride = w * 4 + 12
+		let rgba = NewZeroU8(stride * h)
+		var y: I64 = 0
+		for y < h {
+			var x: I64 = 0
+			for x < w {
+				let off = y * stride + x * 4
+				let r = (x * 53 + y * 97 + wi * 19 & 0xFF) as U8
+				let g = (x * 131 + y * 41 + 127 & 0xFF) as U8
+				let b = (255 - (x * 29 + y * 73 & 0xFF) & 0xFF) as U8
+				rgba[off] = r
+				rgba[off + 1] = g
+				rgba[off + 2] = b
+				rgba[off + 3] = 255u8
+				x += 1
+			}
+			y += 1
+		}
+		let luma = t.AssertOk(RgbaToLuma(rgba.AsSlice(), w, h, stride))
+		var reused: List[U8] = []
+		_ = t.AssertOk(RgbaToLumaInto(rgba.AsSlice(), w, h, stride, var reused))
+		t.Equal(luma.Len(), w * h)
+		t.Equal(reused.Len(), w * h)
+		y = 0
+		for y < h {
+			var x: I64 = 0
+			for x < w {
+				let off = y * stride + x * 4
+				let expected = ((77 * rgba[off] as I64 + 150 * rgba[off + 1] as I64 + 29 * rgba[off + 2] as I64) >> 8) as U8
+				t.Equal(luma[y * w + x], expected)
+				t.Equal(reused[y * w + x], expected)
+				x += 1
+			}
+			y += 1
+		}
+		wi += 1
+	}
+
+	// 2. HybridBinarizer SWAR 8-byte unsigned <= threshold parity across boundary values (0, 127, 128, 255)
+	//    on both multiple-of-8 (64x64) and non-multiple-of-8 (67x53) dimensions.
+	let dimsW: List[I64] = [64, 67]
+	let dimsH: List[I64] = [64, 53]
+	var di: I64 = 0
+	for di < dimsW.Len() {
+		let w = dimsW[di]
+		let h = dimsH[di]
+		let pix = NewZeroU8(w * h)
+		var y: I64 = 0
+		for y < h {
+			var x: I64 = 0
+			for x < w {
+				let pat = x + y * 3 & 3
+				let v: U8 = if pat == 0 {
+					0u8
+				} else if pat == 1 {
+					127u8
+				} else if pat == 2 {
+					128u8
+				} else {
+					255u8
+				}
+				pix[y * w + x] = v
+				x += 1
+			}
+			y += 1
+		}
+		let bm = t.AssertOk(HybridBinarizer(LumaImage{
+			width: w
+			height: h
+			stride: w
+			pixels: pix.AsSlice()
+		}))
+		t.Equal(bm.width, w)
+		t.Equal(bm.height, h)
+		// With uniform pattern (0, 127, 128, 255), block average is (0+127+128+255)/4 = 127;
+		// so 0 and 127 must binarize dark (1u8), while 128 and 255 must binarize light (0u8).
+		y = 0
+		for y < h {
+			var x: I64 = 0
+			for x < w {
+				let v = pix[y * w + x]
+				let expected: U8 = if v <= 127u8 { 1u8 } else { 0u8 }
+				t.Equal(bm.bits[y * w + x], expected)
+				x += 1
+			}
+			y += 1
+		}
+		di += 1
+	}
+
+	// 3. Reed-Solomon edge parity: 0 errors, single-byte boundary errors (j=0 and j=n-1),
+	//    exact max-error (14 = eccLen/2) recovery, and uncorrectable (15) fail-closed.
+	let data = NewZeroU8(100)
+	var i: I64 = 0
+	for i < 100 {
+		data[i] = (i * 37 + 13 & 0xFF) as U8
+		i += 1
+	}
+	let eccLen: I64 = 28
+	let div = RsComputeDivisor(eccLen)
+	let ecc = RsComputeRemainder(data.AsSlice(), div.AsSlice())
+	let orig = List[U8].WithCapacity(128)
+	i = 0
+	for i < 100 {
+		orig.Push(data[i])
+		i += 1
+	}
+	i = 0
+	for i < eccLen {
+		orig.Push(ecc[i])
+		i += 1
+	}
+	// 0 errors.
+	var blk0 = List[U8].WithCapacity(128)
+	blk0.AppendSlice(orig.AsSlice())
+	t.Equal(t.AssertOk(RsDecode(var blk0, eccLen)), 0)
+	// 2 boundary errors (index 0 = highest degree, index 127 = lowest degree j==0).
+	var blkEdge = List[U8].WithCapacity(128)
+	blkEdge.AppendSlice(orig.AsSlice())
+	blkEdge[0] = blkEdge[0] ^ 0x5Au8
+	blkEdge[127] = blkEdge[127] ^ 0xC3u8
+	t.Equal(t.AssertOk(RsDecode(var blkEdge, eccLen)), 2)
+	i = 0
+	for i < 128 {
+		t.Equal(blkEdge[i], orig[i])
+		i += 1
+	}
+	// Max correctable errors (14 = eccLen / 2).
+	var blkMax = List[U8].WithCapacity(128)
+	blkMax.AppendSlice(orig.AsSlice())
+	i = 0
+	for i < 14 {
+		blkMax[i * 9] = blkMax[i * 9] ^ 0x11u8 + i as U8
+		i += 1
+	}
+	t.Equal(t.AssertOk(RsDecode(var blkMax, eccLen)), 14)
+	i = 0
+	for i < 128 {
+		t.Equal(blkMax[i], orig[i])
+		i += 1
+	}
+	// Uncorrectable (15 > eccLen / 2) must fail closed without mutating buffer.
+	var blkBad = List[U8].WithCapacity(128)
+	blkBad.AppendSlice(orig.AsSlice())
+	i = 0
+	for i < 15 {
+		blkBad[i * 8] = blkBad[i * 8] ^ 0xA5u8
+		i += 1
+	}
+	let badSnap = List[U8].WithCapacity(128)
+	badSnap.AppendSlice(blkBad.AsSlice())
+	let rsErr = t.AssertErr(RsDecode(var blkBad, eccLen))
+	t.Equal(rsErr.kind, .ReedSolomon)
+	i = 0
+	for i < 128 {
+		t.Equal(blkBad[i], badSnap[i])
+		i += 1
+	}
+
+	// 4. DecodeLuma / DecodeRgba reject invalid maxResults fail-closed.
+	let smallLuma = NewZeroU8(64)
+	let li = LumaImage{
+		width: 8
+		height: 8
+		stride: 8
+		pixels: smallLuma.AsSlice()
+	}
+	var badOptsZero = DecodeOptions.Default()
+	badOptsZero.maxResults = 0
+	t.Equal(t.AssertErr(DecodeLuma(li, badOptsZero)).kind, .InvalidInput)
+	var badOptsHuge = DecodeOptions.Default()
+	badOptsHuge.maxResults = MAX_MULTI_RESULTS + 1
+	t.Equal(t.AssertErr(DecodeLuma(li, badOptsHuge)).kind, .LimitExceeded)
 }

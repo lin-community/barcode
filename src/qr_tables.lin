@@ -5,57 +5,13 @@
 /// Maximum supported QR Code Model 2 version.
 pub const QR_MAX_VERSION: I64 = 40
 
-pub const QR_ECC_CODEWORDS_PER_BLOCK: Slice[U8] = [
-	7u8, 10u8, 15u8, 20u8, 26u8, 18u8, 20u8, 24u8, 30u8, 18u8, 20u8, 24u8, 26u8, 30u8, 22u8, 24u8,
-	28u8, 30u8, 28u8, 28u8, 28u8, 28u8, 30u8, 30u8, 26u8, 28u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8,
-	30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 10u8, 16u8, 26u8, 18u8, 24u8, 16u8, 18u8, 22u8,
-	22u8, 26u8, 30u8, 22u8, 22u8, 24u8, 24u8, 28u8, 28u8, 26u8, 26u8, 26u8, 26u8, 28u8, 28u8, 28u8,
-	28u8, 28u8, 28u8, 28u8, 28u8, 28u8, 28u8, 28u8, 28u8, 28u8, 28u8, 28u8, 28u8, 28u8, 28u8, 28u8,
-	13u8, 22u8, 18u8, 26u8, 18u8, 24u8, 18u8, 22u8, 20u8, 24u8, 28u8, 26u8, 24u8, 20u8, 30u8, 24u8,
-	28u8, 28u8, 26u8, 30u8, 28u8, 30u8, 30u8, 30u8, 30u8, 28u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8,
-	30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 17u8, 28u8, 22u8, 16u8, 22u8, 28u8, 26u8, 26u8,
-	24u8, 28u8, 24u8, 28u8, 22u8, 24u8, 24u8, 30u8, 28u8, 28u8, 26u8, 28u8, 30u8, 24u8, 30u8, 30u8,
-	30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8,
-]
+pub const QR_ECC_CODEWORDS_PER_BLOCK: Slice[U8] = b"\x07\x0a\x0f\x14\x1a\x12\x14\x18\x1e\x12\x14\x18\x1a\x1e\x16\x18\x1c\x1e\x1c\x1c\x1c\x1c\x1e\x1e\x1a\x1c\x1e\x1e\x1e\x1e\x1e\x1e\x1e\x1e\x1e\x1e\x1e\x1e\x1e\x1e\x0a\x10\x1a\x12\x18\x10\x12\x16\x16\x1a\x1e\x16\x16\x18\x18\x1c\x1c\x1a\x1a\x1a\x1a\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x0d\x16\x12\x1a\x12\x18\x12\x16\x14\x18\x1c\x1a\x18\x14\x1e\x18\x1c\x1c\x1a\x1e\x1c\x1e\x1e\x1e\x1e\x1c\x1e\x1e\x1e\x1e\x1e\x1e\x1e\x1e\x1e\x1e\x1e\x1e\x1e\x1e\x11\x1c\x16\x10\x16\x1c\x1a\x1a\x18\x1c\x18\x1c\x16\x18\x18\x1e\x1c\x1c\x1a\x1c\x1e\x18\x1e\x1e\x1e\x1e\x1e\x1e\x1e\x1e\x1e\x1e\x1e\x1e\x1e\x1e\x1e\x1e\x1e\x1e"
 
-pub const QR_NUM_EC_BLOCKS: Slice[U8] = [
-	1u8, 1u8, 1u8, 1u8, 1u8, 2u8, 2u8, 2u8, 2u8, 4u8, 4u8, 4u8, 4u8, 4u8, 6u8, 6u8, 6u8, 6u8, 7u8,
-	8u8, 8u8, 9u8, 9u8, 10u8, 12u8, 12u8, 12u8, 13u8, 14u8, 15u8, 16u8, 17u8, 18u8, 19u8, 19u8,
-	20u8, 21u8, 22u8, 24u8, 25u8, 1u8, 1u8, 1u8, 2u8, 2u8, 4u8, 4u8, 4u8, 5u8, 5u8, 5u8, 8u8, 9u8,
-	9u8, 10u8, 10u8, 11u8, 13u8, 14u8, 16u8, 17u8, 17u8, 18u8, 20u8, 21u8, 23u8, 25u8, 26u8, 28u8,
-	29u8, 31u8, 33u8, 35u8, 37u8, 38u8, 40u8, 43u8, 45u8, 47u8, 49u8, 1u8, 1u8, 2u8, 2u8, 4u8, 4u8,
-	6u8, 6u8, 8u8, 8u8, 8u8, 10u8, 12u8, 16u8, 12u8, 17u8, 16u8, 18u8, 21u8, 20u8, 23u8, 23u8, 25u8,
-	27u8, 29u8, 34u8, 34u8, 35u8, 38u8, 40u8, 43u8, 45u8, 48u8, 51u8, 53u8, 56u8, 59u8, 62u8, 65u8,
-	68u8, 1u8, 1u8, 2u8, 4u8, 4u8, 4u8, 5u8, 6u8, 8u8, 8u8, 11u8, 11u8, 16u8, 16u8, 18u8, 16u8,
-	19u8, 21u8, 25u8, 25u8, 25u8, 34u8, 30u8, 32u8, 35u8, 37u8, 40u8, 42u8, 45u8, 48u8, 51u8, 54u8,
-	57u8, 60u8, 63u8, 66u8, 70u8, 74u8, 77u8, 81u8,
-]
+pub const QR_NUM_EC_BLOCKS: Slice[U8] = b"\x01\x01\x01\x01\x01\x02\x02\x02\x02\x04\x04\x04\x04\x04\x06\x06\x06\x06\x07\x08\x08\x09\x09\x0a\x0c\x0c\x0c\x0d\x0e\x0f\x10\x11\x12\x13\x13\x14\x15\x16\x18\x19\x01\x01\x01\x02\x02\x04\x04\x04\x05\x05\x05\x08\x09\x09\x0a\x0a\x0b\x0d\x0e\x10\x11\x11\x12\x14\x15\x17\x19\x1a\x1c\x1d\x1f\x21\x23\x25\x26\x28\x2b\x2d\x2f\x31\x01\x01\x02\x02\x04\x04\x06\x06\x08\x08\x08\x0a\x0c\x10\x0c\x11\x10\x12\x15\x14\x17\x17\x19\x1b\x1d\x22\x22\x23\x26\x28\x2b\x2d\x30\x33\x35\x38\x3b\x3e\x41\x44\x01\x01\x02\x04\x04\x04\x05\x06\x08\x08\x0b\x0b\x10\x10\x12\x10\x13\x15\x19\x19\x19\x22\x1e\x20\x23\x25\x28\x2a\x2d\x30\x33\x36\x39\x3c\x3f\x42\x46\x4a\x4d\x51"
 
-pub const QR_ALIGN_COUNTS: Slice[U8] = [
-	0u8, 2u8, 2u8, 2u8, 2u8, 2u8, 3u8, 3u8, 3u8, 3u8, 3u8, 3u8, 3u8, 4u8, 4u8, 4u8, 4u8, 4u8, 4u8,
-	4u8, 5u8, 5u8, 5u8, 5u8, 5u8, 5u8, 5u8, 6u8, 6u8, 6u8, 6u8, 6u8, 6u8, 6u8, 7u8, 7u8, 7u8, 7u8,
-	7u8, 7u8,
-]
+pub const QR_ALIGN_COUNTS: Slice[U8] = b"\x00\x02\x02\x02\x02\x02\x03\x03\x03\x03\x03\x03\x03\x04\x04\x04\x04\x04\x04\x04\x05\x05\x05\x05\x05\x05\x05\x06\x06\x06\x06\x06\x06\x06\x07\x07\x07\x07\x07\x07"
 
-pub const QR_ALIGN_POSITIONS: Slice[U8] = [
-	0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 6u8, 18u8, 0u8, 0u8, 0u8, 0u8, 0u8, 6u8, 22u8, 0u8, 0u8, 0u8,
-	0u8, 0u8, 6u8, 26u8, 0u8, 0u8, 0u8, 0u8, 0u8, 6u8, 30u8, 0u8, 0u8, 0u8, 0u8, 0u8, 6u8, 34u8,
-	0u8, 0u8, 0u8, 0u8, 0u8, 6u8, 22u8, 38u8, 0u8, 0u8, 0u8, 0u8, 6u8, 24u8, 42u8, 0u8, 0u8, 0u8,
-	0u8, 6u8, 26u8, 46u8, 0u8, 0u8, 0u8, 0u8, 6u8, 28u8, 50u8, 0u8, 0u8, 0u8, 0u8, 6u8, 30u8, 54u8,
-	0u8, 0u8, 0u8, 0u8, 6u8, 32u8, 58u8, 0u8, 0u8, 0u8, 0u8, 6u8, 34u8, 62u8, 0u8, 0u8, 0u8, 0u8,
-	6u8, 26u8, 46u8, 66u8, 0u8, 0u8, 0u8, 6u8, 26u8, 48u8, 70u8, 0u8, 0u8, 0u8, 6u8, 26u8, 50u8,
-	74u8, 0u8, 0u8, 0u8, 6u8, 30u8, 54u8, 78u8, 0u8, 0u8, 0u8, 6u8, 30u8, 56u8, 82u8, 0u8, 0u8, 0u8,
-	6u8, 30u8, 58u8, 86u8, 0u8, 0u8, 0u8, 6u8, 34u8, 62u8, 90u8, 0u8, 0u8, 0u8, 6u8, 28u8, 50u8,
-	72u8, 94u8, 0u8, 0u8, 6u8, 26u8, 50u8, 74u8, 98u8, 0u8, 0u8, 6u8, 30u8, 54u8, 78u8, 102u8, 0u8,
-	0u8, 6u8, 28u8, 54u8, 80u8, 106u8, 0u8, 0u8, 6u8, 32u8, 58u8, 84u8, 110u8, 0u8, 0u8, 6u8, 30u8,
-	58u8, 86u8, 114u8, 0u8, 0u8, 6u8, 34u8, 62u8, 90u8, 118u8, 0u8, 0u8, 6u8, 26u8, 50u8, 74u8,
-	98u8, 122u8, 0u8, 6u8, 30u8, 54u8, 78u8, 102u8, 126u8, 0u8, 6u8, 26u8, 52u8, 78u8, 104u8, 130u8,
-	0u8, 6u8, 30u8, 56u8, 82u8, 108u8, 134u8, 0u8, 6u8, 34u8, 60u8, 86u8, 112u8, 138u8, 0u8, 6u8,
-	30u8, 58u8, 86u8, 114u8, 142u8, 0u8, 6u8, 34u8, 62u8, 90u8, 118u8, 146u8, 0u8, 6u8, 30u8, 54u8,
-	78u8, 102u8, 126u8, 150u8, 6u8, 24u8, 50u8, 76u8, 102u8, 128u8, 154u8, 6u8, 28u8, 54u8, 80u8,
-	106u8, 132u8, 158u8, 6u8, 32u8, 58u8, 84u8, 110u8, 136u8, 162u8, 6u8, 26u8, 54u8, 82u8, 110u8,
-	138u8, 166u8, 6u8, 30u8, 58u8, 86u8, 114u8, 142u8, 170u8,
-]
+pub const QR_ALIGN_POSITIONS: Slice[U8] = b"\x00\x00\x00\x00\x00\x00\x00\x06\x12\x00\x00\x00\x00\x00\x06\x16\x00\x00\x00\x00\x00\x06\x1a\x00\x00\x00\x00\x00\x06\x1e\x00\x00\x00\x00\x00\x06\x22\x00\x00\x00\x00\x00\x06\x16\x26\x00\x00\x00\x00\x06\x18\x2a\x00\x00\x00\x00\x06\x1a\x2e\x00\x00\x00\x00\x06\x1c\x32\x00\x00\x00\x00\x06\x1e\x36\x00\x00\x00\x00\x06\x20\x3a\x00\x00\x00\x00\x06\x22\x3e\x00\x00\x00\x00\x06\x1a\x2e\x42\x00\x00\x00\x06\x1a\x30\x46\x00\x00\x00\x06\x1a\x32\x4a\x00\x00\x00\x06\x1e\x36\x4e\x00\x00\x00\x06\x1e\x38\x52\x00\x00\x00\x06\x1e\x3a\x56\x00\x00\x00\x06\x22\x3e\x5a\x00\x00\x00\x06\x1c\x32\x48\x5e\x00\x00\x06\x1a\x32\x4a\x62\x00\x00\x06\x1e\x36\x4e\x66\x00\x00\x06\x1c\x36\x50\x6a\x00\x00\x06\x20\x3a\x54\x6e\x00\x00\x06\x1e\x3a\x56\x72\x00\x00\x06\x22\x3e\x5a\x76\x00\x00\x06\x1a\x32\x4a\x62\x7a\x00\x06\x1e\x36\x4e\x66\x7e\x00\x06\x1a\x34\x4e\x68\x82\x00\x06\x1e\x38\x52\x6c\x86\x00\x06\x22\x3c\x56\x70\x8a\x00\x06\x1e\x3a\x56\x72\x8e\x00\x06\x22\x3e\x5a\x76\x92\x00\x06\x1e\x36\x4e\x66\x7e\x96\x06\x18\x32\x4c\x66\x80\x9a\x06\x1c\x36\x50\x6a\x84\x9e\x06\x20\x3a\x54\x6e\x88\xa2\x06\x1a\x36\x52\x6e\x8a\xa6\x06\x1e\x3a\x56\x72\x8e\xaa"
 
 pub const QR_TOTAL_CODEWORDS: Slice[U16] = [
 	26u16, 44u16, 70u16, 100u16, 134u16, 172u16, 196u16, 242u16, 292u16, 346u16, 404u16, 466u16,

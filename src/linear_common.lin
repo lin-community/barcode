@@ -33,7 +33,8 @@ pub fun ExtractRowRuns(m: BitMatrix, y: I64, var runs: List[I32], var starts: Li
 		return
 	}
 	let rowOff = y * w
-	var curDark = m.bits[rowOff] != 0u8
+	let bits = m.bits.AsSlice()
+	var curDark = bits[rowOff] != 0u8
 	if curDark {
 		// Preserve invariant: index 0 is always a light run (length 0).
 		runs.Push(0i32)
@@ -42,7 +43,7 @@ pub fun ExtractRowRuns(m: BitMatrix, y: I64, var runs: List[I32], var starts: Li
 	var runStart: I64 = 0
 	var x: I64 = 1
 	for x < w {
-		let d = m.bits[rowOff + x] != 0u8
+		let d = bits[rowOff + x] != 0u8
 		if d != curDark {
 			runs.Push((x - runStart) as I32)
 			starts.Push(runStart as I32)

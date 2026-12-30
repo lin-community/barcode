@@ -1,13 +1,9 @@
 //! ITF / ITF-14 (strict `itfAllowedLengths` anti-short-read) and Codabar (A/B/C/D start/stop) codecs.
 
 // --- ITF (Interleaved 2 of 5) ---
-const ITF_START: Slice[U8] = [1u8, 1u8, 1u8, 1u8]
-const ITF_STOP: Slice[U8] = [2u8, 1u8, 1u8]
-const ITF_PATTERNS: Slice[U8] = [
-	1u8, 1u8, 2u8, 2u8, 1u8, 2u8, 1u8, 1u8, 1u8, 2u8, 1u8, 2u8, 1u8, 1u8, 2u8, 2u8, 2u8, 1u8, 1u8,
-	1u8, 1u8, 1u8, 2u8, 1u8, 2u8, 2u8, 1u8, 2u8, 1u8, 1u8, 1u8, 2u8, 2u8, 1u8, 1u8, 1u8, 1u8, 1u8,
-	2u8, 2u8, 2u8, 1u8, 1u8, 2u8, 1u8, 1u8, 2u8, 1u8, 2u8, 1u8,
-]
+const ITF_START: Slice[U8] = b"\x01\x01\x01\x01"
+const ITF_STOP: Slice[U8] = b"\x02\x01\x01"
+const ITF_PATTERNS: Slice[U8] = b"\x01\x01\x02\x02\x01\x02\x01\x01\x01\x02\x01\x02\x01\x01\x02\x02\x02\x01\x01\x01\x01\x01\x02\x01\x02\x02\x01\x02\x01\x01\x01\x02\x02\x01\x01\x01\x01\x01\x02\x02\x02\x01\x01\x02\x01\x01\x02\x01\x02\x01"
 
 // 0
 // 1
@@ -22,16 +18,7 @@ const ITF_PATTERNS: Slice[U8] = [
 
 // --- Codabar ---
 const CODABAR_ALPHABET: Slice[U8] = b"0123456789-$:/.+ABCD"
-const CODABAR_PATTERNS: Slice[U8] = [
-	1u8, 1u8, 1u8, 1u8, 1u8, 2u8, 2u8, 1u8, 1u8, 1u8, 1u8, 2u8, 2u8, 1u8, 1u8, 1u8, 1u8, 2u8, 1u8,
-	1u8, 2u8, 2u8, 2u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 2u8, 1u8, 1u8, 2u8, 1u8, 2u8, 1u8, 1u8,
-	1u8, 1u8, 2u8, 1u8, 1u8, 2u8, 1u8, 1u8, 1u8, 1u8, 2u8, 1u8, 2u8, 1u8, 1u8, 2u8, 1u8, 1u8, 1u8,
-	2u8, 2u8, 1u8, 1u8, 1u8, 1u8, 2u8, 1u8, 1u8, 2u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 2u8, 2u8, 1u8,
-	1u8, 1u8, 1u8, 2u8, 2u8, 1u8, 1u8, 1u8, 2u8, 1u8, 1u8, 1u8, 2u8, 1u8, 2u8, 2u8, 1u8, 2u8, 1u8,
-	1u8, 1u8, 2u8, 2u8, 1u8, 2u8, 1u8, 2u8, 1u8, 1u8, 1u8, 1u8, 2u8, 1u8, 2u8, 1u8, 2u8, 1u8, 1u8,
-	2u8, 2u8, 1u8, 2u8, 1u8, 1u8, 2u8, 1u8, 2u8, 1u8, 1u8, 2u8, 1u8, 1u8, 1u8, 2u8, 1u8, 2u8, 2u8,
-	1u8, 1u8, 1u8, 2u8, 2u8, 2u8, 1u8,
-]
+const CODABAR_PATTERNS: Slice[U8] = b"\x01\x01\x01\x01\x01\x02\x02\x01\x01\x01\x01\x02\x02\x01\x01\x01\x01\x02\x01\x01\x02\x02\x02\x01\x01\x01\x01\x01\x01\x01\x02\x01\x01\x02\x01\x02\x01\x01\x01\x01\x02\x01\x01\x02\x01\x01\x01\x01\x02\x01\x02\x01\x01\x02\x01\x01\x01\x02\x02\x01\x01\x01\x01\x02\x01\x01\x02\x01\x01\x01\x01\x01\x01\x02\x02\x01\x01\x01\x01\x02\x02\x01\x01\x01\x02\x01\x01\x01\x02\x01\x02\x02\x01\x02\x01\x01\x01\x02\x02\x01\x02\x01\x02\x01\x01\x01\x01\x02\x01\x02\x01\x02\x01\x01\x02\x02\x01\x02\x01\x01\x02\x01\x02\x01\x01\x02\x01\x01\x01\x02\x01\x02\x02\x01\x01\x01\x02\x02\x02\x01"
 
 // 0
 // 1
@@ -184,50 +171,51 @@ pub fun DecodeItfRow(
 	let n = runs.Len()
 	var pos: I64 = 1
 	for pos + 17 <= n {
-		if PatternDistance(runs, pos, ITF_START, 4, 0.35, 0.70) >= 0.0 {
-			let startW = SumRuns(runs, pos, 4)
-			if pos > 0 && runs[pos - 1] as I64 >= startW {
-				let digits: List[U8] = []
-				var p = pos + 4
-				var stopped = false
-				var endRun = p
-				for p + 3 <= n {
-					let stopQzOk = p + 3 >= n || runs[p + 3] as I64 >= startW
-					if digits.Len() >= 2 && stopQzOk && PatternDistance(runs, p, ITF_STOP, 3, 0.35, 0.70) >= 0.0 {
-						stopped = true
-						endRun = p + 2
-						break
-					}
-					if p + 10 > n {
-						break
-					}
-					let barBuf: Array[I32, 5] = [
-						runs[p], runs[p + 2], runs[p + 4], runs[p + 6], runs[p + 8],
-					]
-					let spcBuf: Array[I32, 5] = [
-						runs[p + 1], runs[p + 3], runs[p + 5], runs[p + 7], runs[p + 9],
-					]
-					let d1 = MatchItfDigit5(barBuf.AsSlice())
-					let d2 = MatchItfDigit5(spcBuf.AsSlice())
-					if d1 < 0 || d2 < 0 {
-						break
-					}
-					digits.Push(d1 as U8 + b'0')
-					digits.Push(d2 as U8 + b'0')
-					p += 10
+		let startW = SumRuns(runs, pos, 4)
+		if pos > 0 && runs[pos - 1] as I64 >= startW && PatternDistance(runs, pos, ITF_START, 4, 0.35, 0.70) >= 0.0 {
+			var digitsArr: Array[U8, 256] = Array.Zero()
+			var digitsLen: I64 = 0
+			var p = pos + 4
+			var stopped = false
+			var endRun = p
+			for p + 3 <= n {
+				let stopQzOk = p + 3 >= n || runs[p + 3] as I64 >= startW
+				if digitsLen >= 2 && stopQzOk && PatternDistance(runs, p, ITF_STOP, 3, 0.35, 0.70) >= 0.0 {
+					stopped = true
+					endRun = p + 2
+					break
 				}
-				if stopped && IsAllowedItfLength(digits.Len(), opts.itfAllowedLengths.AsSlice()) {
-					let qzAfterOk = endRun + 1 >= n || runs[endRun + 1] as I64 >= startW
-					if qzAfterOk {
-						let x0 = starts[pos] as I64
-						let x1 = starts[endRun] as I64 + runs[endRun] as I64
-						let txt = String.FromBytes(digits.AsSlice())
-						if digits.Len() == 14 && wantItf14 && VerifyMod10(digits.AsSlice()) {
-							return .Some(MakeLinearResult(.Itf14, txt, y, x0, x1, reversed, imgWidth, opts.parsePayload))
-						}
-						if wantItf {
-							return .Some(MakeLinearResult(.Itf, txt, y, x0, x1, reversed, imgWidth, opts.parsePayload))
-						}
+				if p + 10 > n || digitsLen + 2 > 256 {
+					break
+				}
+				let barBuf: Array[I32, 5] = [
+					runs[p], runs[p + 2], runs[p + 4], runs[p + 6], runs[p + 8],
+				]
+				let spcBuf: Array[I32, 5] = [
+					runs[p + 1], runs[p + 3], runs[p + 5], runs[p + 7], runs[p + 9],
+				]
+				let d1 = MatchItfDigit5(barBuf.AsSlice())
+				let d2 = MatchItfDigit5(spcBuf.AsSlice())
+				if d1 < 0 || d2 < 0 {
+					break
+				}
+				digitsArr[digitsLen] = d1 as U8 + b'0'
+				digitsArr[digitsLen + 1] = d2 as U8 + b'0'
+				digitsLen += 2
+				p += 10
+			}
+			if stopped && IsAllowedItfLength(digitsLen, opts.itfAllowedLengths.AsSlice()) {
+				let qzAfterOk = endRun + 1 >= n || runs[endRun + 1] as I64 >= startW
+				if qzAfterOk {
+					let x0 = starts[pos] as I64
+					let x1 = starts[endRun] as I64 + runs[endRun] as I64
+					let digitsSlice = digitsArr.AsSlice()[0..digitsLen]
+					let txt = String.FromBytes(digitsSlice)
+					if digitsLen == 14 && wantItf14 && VerifyMod10(digitsSlice) {
+						return .Some(MakeLinearResult(.Itf14, txt, y, x0, x1, reversed, imgWidth, opts.parsePayload))
+					}
+					if wantItf {
+						return .Some(MakeLinearResult(.Itf, txt, y, x0, x1, reversed, imgWidth, opts.parsePayload))
 					}
 				}
 			}
@@ -252,20 +240,23 @@ pub fun DecodeCodabarRow(
 	let n = runs.Len()
 	var pos: I64 = 1
 	for pos + 15 <= n {
-		let startSym = MatchSymbol(runs, pos, CODABAR_PATTERNS, 20, 7, 0.35)
-		if startSym >= 16 && startSym <= 19 {
-			let startW = SumRuns(runs, pos, 7)
-			if pos > 0 && runs[pos - 1] as I64 * 3 >= startW {
-				let out: List[U8] = [CODABAR_ALPHABET[startSym]]
+		let startW = SumRuns(runs, pos, 7)
+		if pos > 0 && runs[pos - 1] as I64 * 3 >= startW {
+			let startSym = MatchSymbol(runs, pos, CODABAR_PATTERNS, 20, 7, 0.35)
+			if startSym >= 16 && startSym <= 19 {
+				var outArr: Array[U8, 256] = Array.Zero()
+				outArr[0] = CODABAR_ALPHABET[startSym]
+				var outLen: I64 = 1
 				var p = pos + 8
 				var stopped = false
 				var endRun = p
 				for p + 7 <= n {
 					let sym = MatchSymbol(runs, p, CODABAR_PATTERNS, 20, 7, 0.35)
-					if sym < 0 {
+					if sym < 0 || outLen >= 256 {
 						break
 					}
-					out.Push(CODABAR_ALPHABET[sym])
+					outArr[outLen] = CODABAR_ALPHABET[sym]
+					outLen += 1
 					if sym >= 16 && sym <= 19 {
 						stopped = true
 						endRun = p + 6
@@ -273,12 +264,12 @@ pub fun DecodeCodabarRow(
 					}
 					p += 8
 				}
-				if stopped && out.Len() >= 3 {
+				if stopped && outLen >= 3 {
 					let qzAfterOk = endRun + 1 >= n || runs[endRun + 1] as I64 * 3 >= startW
 					if qzAfterOk {
 						let x0 = starts[pos] as I64
 						let x1 = starts[endRun] as I64 + runs[endRun] as I64
-						let txt = String.FromBytes(out.AsSlice())
+						let txt = String.FromBytes(outArr.AsSlice()[0..outLen])
 						return .Some(MakeLinearResult(.Codabar, txt, y, x0, x1, reversed, imgWidth, opts.parsePayload))
 					}
 				}

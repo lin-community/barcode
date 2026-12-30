@@ -3,29 +3,7 @@
 // --- Code 39 ---
 const C39_ALPHABET: Slice[U8] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-. $/+%*"
 // 44 symbols x 9 runs (1=narrow, 2=wide; 3 wide elements per symbol; index 43 is '*').
-const C39_PATTERNS: Slice[U8] = [
-	1u8, 1u8, 1u8, 2u8, 2u8, 1u8, 2u8, 1u8, 1u8, 2u8, 1u8, 1u8, 2u8, 1u8, 1u8, 1u8, 1u8, 2u8, 1u8,
-	1u8, 2u8, 2u8, 1u8, 1u8, 1u8, 1u8, 2u8, 2u8, 1u8, 2u8, 2u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8,
-	1u8, 2u8, 2u8, 1u8, 1u8, 1u8, 2u8, 2u8, 1u8, 1u8, 2u8, 2u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 2u8,
-	2u8, 2u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 2u8, 1u8, 1u8, 2u8, 1u8, 2u8, 2u8, 1u8, 1u8, 2u8,
-	1u8, 1u8, 2u8, 1u8, 1u8, 1u8, 1u8, 2u8, 2u8, 1u8, 1u8, 2u8, 1u8, 1u8, 2u8, 1u8, 1u8, 1u8, 1u8,
-	2u8, 1u8, 1u8, 2u8, 1u8, 1u8, 2u8, 1u8, 1u8, 2u8, 1u8, 1u8, 2u8, 2u8, 1u8, 2u8, 1u8, 1u8, 2u8,
-	1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 2u8, 2u8, 1u8, 1u8, 2u8, 2u8, 1u8, 1u8, 1u8, 2u8, 2u8, 1u8,
-	1u8, 1u8, 1u8, 1u8, 2u8, 1u8, 2u8, 2u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 2u8, 2u8, 1u8,
-	2u8, 2u8, 1u8, 1u8, 1u8, 1u8, 2u8, 2u8, 1u8, 1u8, 1u8, 1u8, 2u8, 1u8, 1u8, 2u8, 2u8, 1u8, 1u8,
-	1u8, 1u8, 1u8, 1u8, 2u8, 2u8, 2u8, 1u8, 1u8, 2u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 2u8, 2u8, 1u8,
-	1u8, 2u8, 1u8, 1u8, 1u8, 1u8, 2u8, 2u8, 2u8, 1u8, 2u8, 1u8, 1u8, 1u8, 1u8, 2u8, 1u8, 1u8, 1u8,
-	1u8, 1u8, 2u8, 1u8, 1u8, 2u8, 2u8, 2u8, 1u8, 1u8, 1u8, 2u8, 1u8, 1u8, 2u8, 1u8, 1u8, 1u8, 2u8,
-	1u8, 2u8, 1u8, 1u8, 2u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 2u8, 2u8, 2u8, 2u8, 1u8, 1u8, 1u8,
-	1u8, 1u8, 2u8, 2u8, 1u8, 1u8, 1u8, 2u8, 1u8, 1u8, 1u8, 2u8, 2u8, 1u8, 1u8, 1u8, 1u8, 1u8, 2u8,
-	1u8, 2u8, 2u8, 1u8, 2u8, 2u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 2u8, 1u8, 2u8, 2u8, 1u8, 1u8, 1u8,
-	1u8, 1u8, 2u8, 2u8, 2u8, 2u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 2u8, 1u8, 1u8, 2u8, 1u8, 1u8,
-	1u8, 2u8, 2u8, 2u8, 1u8, 1u8, 2u8, 1u8, 1u8, 1u8, 1u8, 1u8, 2u8, 2u8, 1u8, 2u8, 1u8, 1u8, 1u8,
-	1u8, 1u8, 2u8, 1u8, 1u8, 1u8, 1u8, 2u8, 1u8, 2u8, 2u8, 2u8, 1u8, 1u8, 1u8, 1u8, 2u8, 1u8, 1u8,
-	1u8, 2u8, 2u8, 1u8, 1u8, 1u8, 2u8, 1u8, 1u8, 1u8, 2u8, 1u8, 2u8, 1u8, 2u8, 1u8, 1u8, 1u8, 1u8,
-	2u8, 1u8, 2u8, 1u8, 1u8, 1u8, 2u8, 1u8, 1u8, 2u8, 1u8, 1u8, 1u8, 2u8, 1u8, 2u8, 1u8, 1u8, 1u8,
-	1u8, 2u8, 1u8, 2u8, 1u8, 2u8, 1u8, 1u8, 2u8, 1u8, 1u8, 2u8, 1u8, 2u8, 1u8, 1u8,
-]
+const C39_PATTERNS: Slice[U8] = b"\x01\x01\x01\x02\x02\x01\x02\x01\x01\x02\x01\x01\x02\x01\x01\x01\x01\x02\x01\x01\x02\x02\x01\x01\x01\x01\x02\x02\x01\x02\x02\x01\x01\x01\x01\x01\x01\x01\x01\x02\x02\x01\x01\x01\x02\x02\x01\x01\x02\x02\x01\x01\x01\x01\x01\x01\x02\x02\x02\x01\x01\x01\x01\x01\x01\x01\x02\x01\x01\x02\x01\x02\x02\x01\x01\x02\x01\x01\x02\x01\x01\x01\x01\x02\x02\x01\x01\x02\x01\x01\x02\x01\x01\x01\x01\x02\x01\x01\x02\x01\x01\x02\x01\x01\x02\x01\x01\x02\x02\x01\x02\x01\x01\x02\x01\x01\x01\x01\x01\x01\x01\x02\x02\x01\x01\x02\x02\x01\x01\x01\x02\x02\x01\x01\x01\x01\x01\x02\x01\x02\x02\x01\x01\x01\x01\x01\x01\x01\x01\x02\x02\x01\x02\x02\x01\x01\x01\x01\x02\x02\x01\x01\x01\x01\x02\x01\x01\x02\x02\x01\x01\x01\x01\x01\x01\x02\x02\x02\x01\x01\x02\x01\x01\x01\x01\x01\x01\x02\x02\x01\x01\x02\x01\x01\x01\x01\x02\x02\x02\x01\x02\x01\x01\x01\x01\x02\x01\x01\x01\x01\x01\x02\x01\x01\x02\x02\x02\x01\x01\x01\x02\x01\x01\x02\x01\x01\x01\x02\x01\x02\x01\x01\x02\x01\x01\x01\x01\x01\x01\x01\x02\x02\x02\x02\x01\x01\x01\x01\x01\x02\x02\x01\x01\x01\x02\x01\x01\x01\x02\x02\x01\x01\x01\x01\x01\x02\x01\x02\x02\x01\x02\x02\x01\x01\x01\x01\x01\x01\x02\x01\x02\x02\x01\x01\x01\x01\x01\x02\x02\x02\x02\x01\x01\x01\x01\x01\x01\x01\x02\x01\x01\x02\x01\x01\x01\x02\x02\x02\x01\x01\x02\x01\x01\x01\x01\x01\x02\x02\x01\x02\x01\x01\x01\x01\x01\x02\x01\x01\x01\x01\x02\x01\x02\x02\x02\x01\x01\x01\x01\x02\x01\x01\x01\x02\x02\x01\x01\x01\x02\x01\x01\x01\x02\x01\x02\x01\x02\x01\x01\x01\x01\x02\x01\x02\x01\x01\x01\x02\x01\x01\x02\x01\x01\x01\x02\x01\x02\x01\x01\x01\x01\x02\x01\x02\x01\x02\x01\x01\x02\x01\x01\x02\x01\x02\x01\x01"
 
 // 0
 // 1
@@ -75,24 +53,7 @@ const C39_PATTERNS: Slice[U8] = [
 // --- Code 93 ---
 const C93_ALPHABET: Slice[U8] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-. $/+%abcd"
 // 48 symbols x 6 runs (sum = 9 each; index 47 is start/stop).
-const C93_PATTERNS: Slice[U8] = [
-	1u8, 3u8, 1u8, 1u8, 1u8, 2u8, 1u8, 1u8, 1u8, 2u8, 1u8, 3u8, 1u8, 1u8, 1u8, 3u8, 1u8, 2u8, 1u8,
-	1u8, 1u8, 4u8, 1u8, 1u8, 1u8, 2u8, 1u8, 1u8, 1u8, 3u8, 1u8, 2u8, 1u8, 2u8, 1u8, 2u8, 1u8, 2u8,
-	1u8, 3u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 4u8, 1u8, 3u8, 1u8, 2u8, 1u8, 1u8, 1u8, 4u8, 1u8,
-	1u8, 1u8, 1u8, 2u8, 1u8, 1u8, 1u8, 1u8, 3u8, 2u8, 1u8, 1u8, 2u8, 1u8, 2u8, 2u8, 1u8, 1u8, 3u8,
-	1u8, 1u8, 2u8, 2u8, 1u8, 1u8, 1u8, 2u8, 2u8, 2u8, 1u8, 2u8, 1u8, 1u8, 2u8, 3u8, 1u8, 1u8, 1u8,
-	1u8, 1u8, 1u8, 2u8, 1u8, 1u8, 3u8, 1u8, 1u8, 2u8, 2u8, 1u8, 2u8, 1u8, 1u8, 2u8, 3u8, 1u8, 1u8,
-	1u8, 2u8, 2u8, 1u8, 1u8, 2u8, 1u8, 3u8, 2u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 2u8, 3u8, 1u8,
-	1u8, 1u8, 2u8, 2u8, 2u8, 1u8, 1u8, 1u8, 3u8, 2u8, 1u8, 1u8, 2u8, 1u8, 1u8, 2u8, 2u8, 1u8, 3u8,
-	1u8, 1u8, 2u8, 1u8, 2u8, 1u8, 2u8, 1u8, 1u8, 2u8, 2u8, 1u8, 2u8, 2u8, 1u8, 1u8, 2u8, 1u8, 1u8,
-	1u8, 2u8, 2u8, 2u8, 1u8, 1u8, 2u8, 2u8, 1u8, 2u8, 2u8, 1u8, 1u8, 2u8, 1u8, 2u8, 2u8, 2u8, 1u8,
-	1u8, 1u8, 1u8, 1u8, 2u8, 1u8, 2u8, 2u8, 1u8, 1u8, 2u8, 2u8, 2u8, 1u8, 1u8, 2u8, 2u8, 1u8, 2u8,
-	1u8, 1u8, 2u8, 3u8, 1u8, 1u8, 1u8, 1u8, 2u8, 1u8, 1u8, 3u8, 1u8, 3u8, 1u8, 1u8, 1u8, 1u8, 2u8,
-	3u8, 1u8, 1u8, 2u8, 1u8, 1u8, 3u8, 2u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 2u8, 1u8, 3u8, 1u8, 1u8,
-	1u8, 3u8, 1u8, 2u8, 1u8, 2u8, 1u8, 1u8, 1u8, 3u8, 1u8, 1u8, 2u8, 1u8, 2u8, 2u8, 1u8, 3u8, 1u8,
-	2u8, 1u8, 1u8, 1u8, 3u8, 1u8, 1u8, 1u8, 2u8, 1u8, 1u8, 2u8, 2u8, 2u8, 1u8, 1u8, 1u8, 1u8, 1u8,
-	1u8, 4u8, 1u8,
-]
+const C93_PATTERNS: Slice[U8] = b"\x01\x03\x01\x01\x01\x02\x01\x01\x01\x02\x01\x03\x01\x01\x01\x03\x01\x02\x01\x01\x01\x04\x01\x01\x01\x02\x01\x01\x01\x03\x01\x02\x01\x02\x01\x02\x01\x02\x01\x03\x01\x01\x01\x01\x01\x01\x01\x04\x01\x03\x01\x02\x01\x01\x01\x04\x01\x01\x01\x01\x02\x01\x01\x01\x01\x03\x02\x01\x01\x02\x01\x02\x02\x01\x01\x03\x01\x01\x02\x02\x01\x01\x01\x02\x02\x02\x01\x02\x01\x01\x02\x03\x01\x01\x01\x01\x01\x01\x02\x01\x01\x03\x01\x01\x02\x02\x01\x02\x01\x01\x02\x03\x01\x01\x01\x02\x02\x01\x01\x02\x01\x03\x02\x01\x01\x01\x01\x01\x01\x01\x02\x03\x01\x01\x01\x02\x02\x02\x01\x01\x01\x03\x02\x01\x01\x02\x01\x01\x02\x02\x01\x03\x01\x01\x02\x01\x02\x01\x02\x01\x01\x02\x02\x01\x02\x02\x01\x01\x02\x01\x01\x01\x02\x02\x02\x01\x01\x02\x02\x01\x02\x02\x01\x01\x02\x01\x02\x02\x02\x01\x01\x01\x01\x01\x02\x01\x02\x02\x01\x01\x02\x02\x02\x01\x01\x02\x02\x01\x02\x01\x01\x02\x03\x01\x01\x01\x01\x02\x01\x01\x03\x01\x03\x01\x01\x01\x01\x02\x03\x01\x01\x02\x01\x01\x03\x02\x01\x01\x01\x01\x01\x01\x02\x01\x03\x01\x01\x01\x03\x01\x02\x01\x02\x01\x01\x01\x03\x01\x01\x02\x01\x02\x02\x01\x03\x01\x02\x01\x01\x01\x03\x01\x01\x01\x02\x01\x01\x02\x02\x02\x01\x01\x01\x01\x01\x01\x04\x01"
 
 @NoGC
 pub fun IndexInSlice(tbl: Slice[U8], b: U8) -> I64 {
@@ -366,37 +327,41 @@ pub fun DecodeCode39Row(
 	let star = C39_PATTERNS[43 * 9..44 * 9]
 	var pos: I64 = 1
 	for pos + 29 <= n {
-		if PatternDistance(runs, pos, star, 9, 0.35, 0.72) >= 0.0 {
-			let startW = SumRuns(runs, pos, 9)
-			if pos > 0 && runs[pos - 1] as I64 * 3 >= startW {
-				let raw: List[U8] = []
-				var p = pos + 10
-				var stopped = false
-				var endRun = p
-				for p + 9 <= n {
-					let sym = MatchSymbol(runs, p, C39_PATTERNS, 44, 9, 0.35)
-					if sym < 0 {
-						break
-					}
-					if sym == 43 {
-						stopped = true
-						endRun = p + 8
-						break
-					}
-					raw.Push(C39_ALPHABET[sym])
-					p += 10
+		let startW = SumRuns(runs, pos, 9)
+		if pos > 0 && runs[pos - 1] as I64 * 3 >= startW && PatternDistance(runs, pos, star, 9, 0.35, 0.72) >= 0.0 {
+			var rawArr: Array[U8, 256] = Array.Zero()
+			var rawLen: I64 = 0
+			var p = pos + 10
+			var stopped = false
+			var endRun = p
+			for p + 9 <= n {
+				let sym = MatchSymbol(runs, p, C39_PATTERNS, 44, 9, 0.35)
+				if sym < 0 {
+					break
 				}
-				if stopped && raw.Len() > 0 {
-					let qzAfterOk = endRun + 1 >= n || runs[endRun + 1] as I64 * 3 >= startW
-					if qzAfterOk {
-						let text = match DecodeFullAscii(raw.AsSlice(), false) {
-							.Ok(s) => s
-							.Err(_) => String.FromBytes(raw.AsSlice())
-						}
-						let x0 = starts[pos] as I64
-						let x1 = starts[endRun] as I64 + runs[endRun] as I64
-						return .Some(MakeLinearResult(.Code39, text, y, x0, x1, reversed, imgWidth, opts.parsePayload))
+				if sym == 43 {
+					stopped = true
+					endRun = p + 8
+					break
+				}
+				if rawLen >= 256 {
+					break
+				}
+				rawArr[rawLen] = C39_ALPHABET[sym]
+				rawLen += 1
+				p += 10
+			}
+			if stopped && rawLen > 0 {
+				let qzAfterOk = endRun + 1 >= n || runs[endRun + 1] as I64 * 3 >= startW
+				if qzAfterOk {
+					let rawSlice = rawArr.AsSlice()[0..rawLen]
+					let text = match DecodeFullAscii(rawSlice, false) {
+						.Ok(s) => s
+						.Err(_) => String.FromBytes(rawSlice)
 					}
+					let x0 = starts[pos] as I64
+					let x1 = starts[endRun] as I64 + runs[endRun] as I64
+					return .Some(MakeLinearResult(.Code39, text, y, x0, x1, reversed, imgWidth, opts.parsePayload))
 				}
 			}
 		}
@@ -422,7 +387,8 @@ pub fun DecodeCode93Row(
 	var pos: I64 = 1
 	for pos + 25 <= n {
 		if PatternDistance(runs, pos, startPat, 6, 0.30, 0.72) >= 0.0 {
-			let syms: List[I64] = []
+			var symsArr: Array[I64, 256] = Array.Zero()
+			var symsLen: I64 = 0
 			var p = pos + 6
 			var stopped = false
 			var endRun = p
@@ -438,44 +404,49 @@ pub fun DecodeCode93Row(
 					}
 					break
 				}
-				syms.Push(sym)
+				if symsLen >= 256 {
+					break
+				}
+				symsArr[symsLen] = sym
+				symsLen += 1
 				p += 6
 			}
-			if stopped && syms.Len() >= 3 {
-				let dataLen = syms.Len() - 2
+			if stopped && symsLen >= 3 {
+				let dataLen = symsLen - 2
 				var total: I64 = 0
 				var weight: I64 = 1
 				var i = dataLen - 1
 				for i >= 0 {
-					total += syms[i] * weight
+					total += symsArr[i] * weight
 					weight += 1
 					if weight > 20 {
 						weight = 1
 					}
 					i -= 1
 				}
-				if total % 47 == syms[dataLen] {
+				if total % 47 == symsArr[dataLen] {
 					total = 0
 					weight = 1
 					i = dataLen
 					for i >= 0 {
-						total += syms[i] * weight
+						total += symsArr[i] * weight
 						weight += 1
 						if weight > 15 {
 							weight = 1
 						}
 						i -= 1
 					}
-					if total % 47 == syms[dataLen + 1] {
-						let raw: List[U8] = []
+					if total % 47 == symsArr[dataLen + 1] {
+						var rawArr: Array[U8, 256] = Array.Zero()
 						i = 0
 						for i < dataLen {
-							raw.Push(C93_ALPHABET[syms[i]])
+							rawArr[i] = C93_ALPHABET[symsArr[i]]
 							i += 1
 						}
-						let text = match DecodeFullAscii(raw.AsSlice(), true) {
+						let rawSlice = rawArr.AsSlice()[0..dataLen]
+						let text = match DecodeFullAscii(rawSlice, true) {
 							.Ok(s) => s
-							.Err(_) => String.FromBytes(raw.AsSlice())
+							.Err(_) => String.FromBytes(rawSlice)
 						}
 						let x0 = starts[pos] as I64
 						let x1 = starts[endRun] as I64 + runs[endRun] as I64

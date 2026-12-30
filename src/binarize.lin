@@ -17,51 +17,58 @@ fun IsLittleEndianTarget() -> Bool {
 	BuildTarget.ARCH == .X86_64 || BuildTarget.ARCH == .AArch64 || BuildTarget.ARCH == .Wasm32
 }
 
+fun AllocUninitU8(n: I64) -> List[U8] {
+	let out = List[U8].WithCapacity(n)
+	// SAFETY: Caller has validated `n` and immediately overwrites every byte in `0..n` before reading.
+	unsafe out.SetLen(n)
+	out
+}
+
+fun AllocUninitI32(n: I64) -> List[I32] {
+	let out = List[I32].WithCapacity(n)
+	// SAFETY: Caller has validated `n` and immediately overwrites every element in `0..n` before reading.
+	unsafe out.SetLen(n)
+	out
+}
+
 /// Converts an RGBA8 row slice into 8-bit grayscale luma using fixed-point BT.601
-/// `(77 * R + 150 * G + 29 * B) >> 8`, accelerated with `core.simd.I32x4` and packed U32 loads.
+/// `(77 * R + 150 * G + 29 * B) >> 8`, accelerated with 8-pixel SWAR U64 loads & stores on LE.
 @NoGC
 fun RgbaRowToLumaRaw(src: *U8, dst: *U8, width: I64) {
-	let wR = simd.I32x4.Splat(77i32)
-	let wG = simd.I32x4.Splat(150i32)
-	let wB = simd.I32x4.Splat(29i32)
 	var x: I64 = 0
-	let simdEnd = width - width % 4
 	let le = IsLittleEndianTarget()
 	// SAFETY: Caller validates src has >= width * 4 readable bytes and dst has >= width writable bytes.
 	unsafe {
 		if le {
-			for x < simdEnd {
+			let maskLo = 0x0000_00FF_0000_00FFu64
+			let swarEnd = width - (width & 7)
+			for x < swarEnd {
 				let base = x * 4
-				let p0 = mem.ReadUnaligned[U32]((src + base) as *U32)
-				let p1 = mem.ReadUnaligned[U32]((src + base + 4) as *U32)
-				let p2 = mem.ReadUnaligned[U32]((src + base + 8) as *U32)
-				let p3 = mem.ReadUnaligned[U32]((src + base + 12) as *U32)
-				let rv = simd.I32x4.New(
-					(p0 & 0xFFu32) as I32,
-					(p1 & 0xFFu32) as I32,
-					(p2 & 0xFFu32) as I32,
-					(p3 & 0xFFu32) as I32,
-				)
-				let gv = simd.I32x4.New(
-					((p0 >> 8u32) & 0xFFu32) as I32,
-					((p1 >> 8u32) & 0xFFu32) as I32,
-					((p2 >> 8u32) & 0xFFu32) as I32,
-					((p3 >> 8u32) & 0xFFu32) as I32,
-				)
-				let bv = simd.I32x4.New(
-					((p0 >> 16u32) & 0xFFu32) as I32,
-					((p1 >> 16u32) & 0xFFu32) as I32,
-					((p2 >> 16u32) & 0xFFu32) as I32,
-					((p3 >> 16u32) & 0xFFu32) as I32,
-				)
-				let yv = rv * wR + gv * wG + bv * wB
-				*(dst + x) = (yv.x0 >> 8i32) as U8
-				*(dst + x + 1) = (yv.x1 >> 8i32) as U8
-				*(dst + x + 2) = (yv.x2 >> 8i32) as U8
-				*(dst + x + 3) = (yv.x3 >> 8i32) as U8
-				x += 4
+				let u0 = mem.ReadUnaligned[U64]((src + base) as *U64)
+				let s0 = (u0 & maskLo) * 77u64 + ((u0 >> 8u64) & maskLo) * 150u64 + ((u0 >> 16u64) & maskLo) * 29u64
+				let y01 = ((s0 >> 8u64) & 0xFFu64) | ((s0 >> 32u64) & 0xFF00u64)
+
+				let u1 = mem.ReadUnaligned[U64]((src + base + 8) as *U64)
+				let s1 = (u1 & maskLo) * 77u64 + ((u1 >> 8u64) & maskLo) * 150u64 + ((u1 >> 16u64) & maskLo) * 29u64
+				let y23 = ((s1 >> 8u64) & 0xFFu64) | ((s1 >> 32u64) & 0xFF00u64)
+
+				let u2 = mem.ReadUnaligned[U64]((src + base + 16) as *U64)
+				let s2 = (u2 & maskLo) * 77u64 + ((u2 >> 8u64) & maskLo) * 150u64 + ((u2 >> 16u64) & maskLo) * 29u64
+				let y45 = ((s2 >> 8u64) & 0xFFu64) | ((s2 >> 32u64) & 0xFF00u64)
+
+				let u3 = mem.ReadUnaligned[U64]((src + base + 24) as *U64)
+				let s3 = (u3 & maskLo) * 77u64 + ((u3 >> 8u64) & maskLo) * 150u64 + ((u3 >> 16u64) & maskLo) * 29u64
+				let y67 = ((s3 >> 8u64) & 0xFFu64) | ((s3 >> 32u64) & 0xFF00u64)
+
+				let packed = y01 | (y23 << 16u64) | (y45 << 32u64) | (y67 << 48u64)
+				mem.WriteUnaligned[U64]((dst + x) as *U64, packed)
+				x += 8
 			}
 		} else {
+			let simdEnd = width - (width & 3)
+			let wR = simd.I32x4.Splat(77i32)
+			let wG = simd.I32x4.Splat(150i32)
+			let wB = simd.I32x4.Splat(29i32)
 			for x < simdEnd {
 				let base = x * 4
 				let rv = simd.I32x4.New(
@@ -102,14 +109,14 @@ fun RgbaRowToLumaRaw(src: *U8, dst: *U8, width: I64) {
 }
 
 /// Converts an RGBA8 image slice into a tightly packed `width * height` 8-bit grayscale buffer.
-/// Uses fixed-point `(77 * R + 150 * G + 29 * B) >> 8` with `core.simd.I32x4` acceleration.
+/// Uses fixed-point `(77 * R + 150 * G + 29 * B) >> 8` with packed U32 acceleration.
 pub fun RgbaToLuma(rgba: Slice[U8], width: I64, height: I64, stride: I64) -> List[U8] ! BarcodeError {
 	match ValidateRgbaBuffer(width, height, stride, rgba.Len()) {
 		.Ok(_) => {}
 		.Err(e) => return .Err(e)
 	}
 	let total = width * height
-	let out = NewZeroU8(total)
+	let out = AllocUninitU8(total)
 	let outSlice = out.AsSlice()
 	fixed (rgba, outSlice) {
 		// SAFETY: ValidateRgbaBuffer verified rgba covers (height - 1) * stride + width * 4 bytes,
@@ -207,7 +214,7 @@ pub fun HybridBinarizer(img: LumaImage) -> BitMatrix ! BarcodeError {
 	let h = img.height
 	let stride = img.stride
 	let total = w * h
-	let bits = NewZeroU8(total)
+	let bits = AllocUninitU8(total)
 	let src = img.pixels
 	let dst = bits.AsSlice()
 
@@ -242,8 +249,9 @@ pub fun HybridBinarizer(img: LumaImage) -> BitMatrix ! BarcodeError {
 	if (h & BLOCK_SIZE_MASK) != 0 {
 		subH += 1
 	}
-	let blackPoints = NewZeroI32(subW * subH)
+	let blackPoints = AllocUninitI32(subW * subH)
 	let bpSlice = blackPoints.AsSlice()
+	let le = IsLittleEndianTarget()
 
 	fixed (src, bpSlice, dst) {
 		// SAFETY: ValidateLumaBuffer verified src covers (h - 1) * stride + w bytes;
@@ -274,29 +282,89 @@ pub fun HybridBinarizer(img: LumaImage) -> BitMatrix ! BarcodeError {
 					var yy: I64 = 0
 					var rowPtr = sp + yOff * stride + xOff
 					for yy < BLOCK_SIZE {
-						var xx: I64 = 0
-						for xx < BLOCK_SIZE {
-							let p = *(rowPtr + xx) as I64
-							sum += p
-							if p < minV {
-								minV = p
-							}
-							if p > maxV {
-								maxV = p
-							}
-							xx += 1
+						let p0 = *rowPtr as I64
+						let p1 = *(rowPtr + 1) as I64
+						let p2 = *(rowPtr + 2) as I64
+						let p3 = *(rowPtr + 3) as I64
+						let p4 = *(rowPtr + 4) as I64
+						let p5 = *(rowPtr + 5) as I64
+						let p6 = *(rowPtr + 6) as I64
+						let p7 = *(rowPtr + 7) as I64
+						sum += p0 + p1 + p2 + p3 + p4 + p5 + p6 + p7
+						if p0 < minV {
+							minV = p0
+						}
+						if p0 > maxV {
+							maxV = p0
+						}
+						if p1 < minV {
+							minV = p1
+						}
+						if p1 > maxV {
+							maxV = p1
+						}
+						if p2 < minV {
+							minV = p2
+						}
+						if p2 > maxV {
+							maxV = p2
+						}
+						if p3 < minV {
+							minV = p3
+						}
+						if p3 > maxV {
+							maxV = p3
+						}
+						if p4 < minV {
+							minV = p4
+						}
+						if p4 > maxV {
+							maxV = p4
+						}
+						if p5 < minV {
+							minV = p5
+						}
+						if p5 > maxV {
+							maxV = p5
+						}
+						if p6 < minV {
+							minV = p6
+						}
+						if p6 > maxV {
+							maxV = p6
+						}
+						if p7 < minV {
+							minV = p7
+						}
+						if p7 > maxV {
+							maxV = p7
 						}
 						if maxV - minV > MIN_DYNAMIC_RANGE {
 							yy += 1
 							rowPtr = rowPtr + stride
-							for yy < BLOCK_SIZE {
-								var xx2: I64 = 0
-								for xx2 < BLOCK_SIZE {
-									sum += *(rowPtr + xx2) as I64
-									xx2 += 1
+							if le {
+								let m8 = 0x00FF_00FF_00FF_00FFu64
+								var accLo: U64 = 0u64
+								var accHi: U64 = 0u64
+								for yy < BLOCK_SIZE {
+									let u = mem.ReadUnaligned[U64](rowPtr as *U64)
+									accLo += u & m8
+									accHi += (u >> 8u64) & m8
+									yy += 1
+									rowPtr = rowPtr + stride
 								}
-								yy += 1
-								rowPtr = rowPtr + stride
+								let acc = accLo + accHi
+								let s32 = (acc & 0x0000_FFFF_0000_FFFFu64) + ((acc >> 16u64) & 0x0000_FFFF_0000_FFFFu64)
+								sum += (s32 + (s32 >> 32u64) & 0xFFFFu64) as I64
+							} else {
+								for yy < BLOCK_SIZE {
+									sum += *rowPtr as I64 + *(rowPtr + 1) as I64 +
+										*(rowPtr + 2) as I64 + *(rowPtr + 3) as I64 +
+										*(rowPtr + 4) as I64 + *(rowPtr + 5) as I64 +
+										*(rowPtr + 6) as I64 + *(rowPtr + 7) as I64
+									yy += 1
+									rowPtr = rowPtr + stride
+								}
 							}
 							break
 						}
@@ -323,7 +391,7 @@ pub fun HybridBinarizer(img: LumaImage) -> BitMatrix ! BarcodeError {
 				by += 1
 			}
 
-			// 5x5 neighborhood smoothing and per-block thresholding.
+			// 5x5 neighborhood smoothing and per-block thresholding (packed U64 writes on LE).
 			by = 0
 			for by < subH {
 				var yOff = by << BLOCK_SIZE_POWER
@@ -337,6 +405,11 @@ pub fun HybridBinarizer(img: LumaImage) -> BitMatrix ! BarcodeError {
 				if top > subH - 3 {
 					top = subH - 3
 				}
+				let bpRow0 = bpp + (top - 2) * subW
+				let bpRow1 = bpp + (top - 1) * subW
+				let bpRow2 = bpp + top * subW
+				let bpRow3 = bpp + (top + 1) * subW
+				let bpRow4 = bpp + (top + 2) * subW
 				var bx: I64 = 0
 				for bx < subW {
 					var xOff = bx << BLOCK_SIZE_POWER
@@ -351,28 +424,51 @@ pub fun HybridBinarizer(img: LumaImage) -> BitMatrix ! BarcodeError {
 						left = subW - 3
 					}
 
-					var sum: I64 = 0
-					var z: I64 = -2
-					for z <= 2 {
-						let rowOff = (top + z) * subW + left
-						sum += *(bpp + rowOff - 2) as I64
-						sum += *(bpp + rowOff - 1) as I64
-						sum += *(bpp + rowOff) as I64
-						sum += *(bpp + rowOff + 1) as I64
-						sum += *(bpp + rowOff + 2) as I64
-						z += 1
-					}
-					let thr = sum / 25
+					let l0 = left - 2
+					let sum = *(bpRow0 + l0) as I64 + *(bpRow0 + l0 + 1) as I64 +
+						*(bpRow0 + l0 + 2) as I64 + *(bpRow0 + l0 + 3) as I64 +
+						*(bpRow0 + l0 + 4) as I64 + *(bpRow1 + l0) as I64 +
+						*(bpRow1 + l0 + 1) as I64 + *(bpRow1 + l0 + 2) as I64 +
+						*(bpRow1 + l0 + 3) as I64 + *(bpRow1 + l0 + 4) as I64 +
+						*(bpRow2 + l0) as I64 + *(bpRow2 + l0 + 1) as I64 +
+						*(bpRow2 + l0 + 2) as I64 + *(bpRow2 + l0 + 3) as I64 +
+						*(bpRow2 + l0 + 4) as I64 + *(bpRow3 + l0) as I64 +
+						*(bpRow3 + l0 + 1) as I64 + *(bpRow3 + l0 + 2) as I64 +
+						*(bpRow3 + l0 + 3) as I64 + *(bpRow3 + l0 + 4) as I64 +
+						*(bpRow4 + l0) as I64 + *(bpRow4 + l0 + 1) as I64 +
+						*(bpRow4 + l0 + 2) as I64 + *(bpRow4 + l0 + 3) as I64 +
+						*(bpRow4 + l0 + 4) as I64
+					let thr = (sum / 25) as U8
 					var yy: I64 = 0
-					for yy < BLOCK_SIZE {
-						let sRow = sp + (yOff + yy) * stride + xOff
-						let dRow = dp + (yOff + yy) * w + xOff
-						var xx: I64 = 0
-						for xx < BLOCK_SIZE {
-							*(dRow + xx) = if *(sRow + xx) as I64 <= thr { 1u8 } else { 0u8 }
-							xx += 1
+					var sRow = sp + yOff * stride + xOff
+					var dRow = dp + yOff * w + xOff
+					if le {
+						let hiMask = 0x8080_8080_8080_8080u64
+						let loMask = 0x7F7F_7F7F_7F7F_7F7Fu64
+						let tSplat = thr as U64 * 0x0101_0101_0101_0101u64
+						let tLoH = (tSplat & loMask) | hiMask
+						let tHi = tSplat & hiMask
+						for yy < BLOCK_SIZE {
+							let u = mem.ReadUnaligned[U64](sRow as *U64)
+							let diff = tLoH - (u & loMask)
+							let uHi = u & hiMask
+							let le7 = (((uHi ^ hiMask) & tHi) | ((uHi ^ tHi ^ hiMask) & diff)) & hiMask
+							mem.WriteUnaligned[U64](dRow as *U64, le7 >> 7u64)
+							sRow = sRow + stride
+							dRow = dRow + w
+							yy += 1
 						}
-						yy += 1
+					} else {
+						for yy < BLOCK_SIZE {
+							var xx: I64 = 0
+							for xx < BLOCK_SIZE {
+								*(dRow + xx) = if *(sRow + xx) <= thr { 1u8 } else { 0u8 }
+								xx += 1
+							}
+							sRow = sRow + stride
+							dRow = dRow + w
+							yy += 1
+						}
 					}
 					bx += 1
 				}
@@ -399,7 +495,7 @@ pub fun InvertBitMatrix(m: BitMatrix) -> BitMatrix {
 pub fun RotateBitMatrix90(m: BitMatrix) -> BitMatrix {
 	let nw = m.height
 	let nh = m.width
-	let out = NewZeroU8(nw * nh)
+	let out = AllocUninitU8(nw * nh)
 	let src = m.bits.AsSlice()
 	let dst = out.AsSlice()
 	fixed (src, dst) {

@@ -50,23 +50,22 @@ let svg = match barcode.ToSvg1D(code, 3, 60, 12, "#000000", "#ffffff") {
 
 ## Safety Boundary
 
-`unsafe` is restricted solely to pinned `fixed` buffer pointers inside `src/binarize.lin` for `core.simd.I32x4` RGBA-to-luma conversion and tight 8×8 block loops over pre-validated dimensions, each annotated with `// SAFETY:`. All other source files contain zero `unsafe` and zero FFI.
+`unsafe` is restricted solely to pinned `fixed` buffer pointers and uninitialized pre-sized output buffers inside `src/binarize.lin` for 8-pixel SWAR `U64` (with `core.simd.I32x4` non-LE fallback) RGBA-to-luma conversion and branchless SWAR 8×8 `HybridBinarizer` loops over pre-validated dimensions, each annotated with `// SAFETY:`. All other source files contain zero `unsafe` and zero FFI.
 
 ## Performance Baselines
 
-Measured with official Lin `0.21.0` on `aarch64-macos` (`lin bench .`, `samples=10, warmup=50ms, time=250ms`):
+Measured with official Lin `0.22.0-rc.1` on `aarch64-macos` (`lin bench --opt speed --samples 5 --time 200ms .`):
 
-| Benchmark | Median | Throughput | B/op | allocs/op |
-| :--- | ---: | ---: | ---: | ---: |
-| `BenchRgbaToLumaAndBinarize720p` | 11.7 ms | 301.5 MB/s | 1.8 MB | 6 |
-| `BenchQrV4Decode` | 671.5 us | 38.2 MB/s | 40.2 KB | 72 |
-| `BenchCode128Decode` | 5.0 ms | 9.7 MB/s | 99.6 KB | 1388 |
-| `BenchRsCorrectQrBlock` | 88.2 us | 1.4 MB/s | 1.8 KB | 44 |
+| Benchmark | `0.1.2` Median | `0.1.3` Median | Speedup | `0.1.3` Throughput | B/op (`0.1.2 -> 0.1.3`) | allocs/op (`0.1.2 -> 0.1.3`) |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `BenchRgbaToLumaAndBinarize720p` | 10.7 ms | **2.6 ms** | **4.12x** | 1.32 GB/s | 1.8 MB -> 1.8 MB | 6 -> 6 |
+| `BenchQrV4Decode` | 418.4 us | **124.9 us** | **3.35x** | 205.4 MB/s | 40.2 KB -> 32.1 KB | 72 -> 23 |
+| `BenchCode128Decode` | 2.7 ms | **286.3 us** | **9.43x** | 169.1 MB/s | 99.6 KB -> 59.4 KB | 1388 -> 48 |
+| `BenchRsCorrectQrBlock` | 62.2 us | **16.4 us** | **3.79x** | 7.5 MB/s | 1.8 KB -> 169 B | 44 -> 2 |
 
 ## Known Limitations
 
 - Phase 2 symbologies (`DataMatrix`, `Pdf417`, `Aztec`) are declared in `BarcodeFormat` as reserved enum variants and return `.Unsupported` when passed to `Encode1D`.
-- On `aarch64-macos`, `BenchRgbaToLumaAndBinarize720p` (`1280×720` RGBA→Luma + 8×8 `HybridBinarizer`) is limited by interleaved RGBA scalar lane loads in `core.simd.I32x4`; optimizing with packed native SIMD gather/deinterleave is tracked for future compiler/package releases.
 - QR Kanji segments are decoded as raw Shift-JIS bytes in `ScanResult.rawBytes` without transcoding to UTF-8.
 
 ## License

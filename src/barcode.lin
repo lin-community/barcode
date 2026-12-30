@@ -1,7 +1,7 @@
 //! High-level public entrypoints for `lin-community/barcode`.
 
 /// Package version constant synchronized with `lin.toml`.
-pub const VERSION: String = "0.1.2"
+pub const VERSION: String = "0.1.3"
 
 /// Encodes a 1D barcode using the requested Phase 1 linear `BarcodeFormat`.
 pub fun Encode1D(format: BarcodeFormat, input: String) -> LinearCode ! BarcodeError {
@@ -22,6 +22,7 @@ pub fun Encode1D(format: BarcodeFormat, input: String) -> LinearCode ! BarcodeEr
 }
 
 /// Attempts all enabled 1D decoders on a single row run array (forward or reversed).
+/// When `stopOnFirst` is true, returns immediately after the first verified hit in priority order.
 fun TryDecode1DRow(
 	runs: Slice[I32],
 	starts: Slice[I32],
@@ -29,26 +30,52 @@ fun TryDecode1DRow(
 	imgWidth: I64,
 	reversed: Bool,
 	opts: DecodeOptions,
+	stopOnFirst: Bool,
 	var out: List[ScanResult],
 ) {
 	match DecodeEanUpcRow(runs, starts, y, imgWidth, reversed, opts) {
-		.Some(r) => out.Push(r)
+		.Some(r) => {
+			out.Push(r)
+			if stopOnFirst {
+				return
+			}
+		}
 		.None => {}
 	}
 	match DecodeCode128Row(runs, starts, y, imgWidth, reversed, opts) {
-		.Some(r) => out.Push(r)
+		.Some(r) => {
+			out.Push(r)
+			if stopOnFirst {
+				return
+			}
+		}
 		.None => {}
 	}
 	match DecodeCode39Row(runs, starts, y, imgWidth, reversed, opts) {
-		.Some(r) => out.Push(r)
+		.Some(r) => {
+			out.Push(r)
+			if stopOnFirst {
+				return
+			}
+		}
 		.None => {}
 	}
 	match DecodeCode93Row(runs, starts, y, imgWidth, reversed, opts) {
-		.Some(r) => out.Push(r)
+		.Some(r) => {
+			out.Push(r)
+			if stopOnFirst {
+				return
+			}
+		}
 		.None => {}
 	}
 	match DecodeItfRow(runs, starts, y, imgWidth, reversed, opts) {
-		.Some(r) => out.Push(r)
+		.Some(r) => {
+			out.Push(r)
+			if stopOnFirst {
+				return
+			}
+		}
 		.None => {}
 	}
 	match DecodeCodabarRow(runs, starts, y, imgWidth, reversed, opts) {
@@ -74,10 +101,12 @@ pub fun DecodeMulti1DFromBits(m: BitMatrix, opts: DecodeOptions, maxOut: I64) ->
 			2
 		}
 	}
+	let minVotes = if m.height >= step * 4 { 2 } else { 1 }
+	let singleTarget = maxOut == 1 && !opts.tryHarder
 	var runs = List[I32].WithCapacity(256)
 	var starts = List[I32].WithCapacity(256)
-	var revRuns = List[I32].WithCapacity(256)
-	var revStarts = List[I32].WithCapacity(256)
+	var revRuns: List[I32] = []
+	var revStarts: List[I32] = []
 	var votes: List[VoteEntry] = []
 	var rowHits: List[ScanResult] = []
 
@@ -95,19 +124,43 @@ pub fun DecodeMulti1DFromBits(m: BitMatrix, opts: DecodeOptions, maxOut: I64) ->
 		ExtractRowRuns(m, y, var runs, var starts)
 		if runs.Len() >= 16 {
 			rowHits.Clear()
-			TryDecode1DRow(runs.AsSlice(), starts.AsSlice(), y, m.width, false, rowOpts, var rowHits)
-			BuildReversedRuns(runs.AsSlice(), starts.AsSlice(), m.width, var revRuns, var revStarts)
-			TryDecode1DRow(revRuns.AsSlice(), revStarts.AsSlice(), y, m.width, true, rowOpts, var rowHits)
+			TryDecode1DRow(runs.AsSlice(), starts.AsSlice(), y, m.width, false, rowOpts, singleTarget, var rowHits)
+			if !(singleTarget && rowHits.Len() > 0) {
+				BuildReversedRuns(runs.AsSlice(), starts.AsSlice(), m.width, var revRuns, var revStarts)
+				TryDecode1DRow(
+					revRuns.AsSlice(),
+					revStarts.AsSlice(),
+					y,
+					m.width,
+					true,
+					rowOpts,
+					singleTarget,
+					var rowHits,
+				)
+			}
 			var h: I64 = 0
 			for h < rowHits.Len() {
 				RecordVote(var votes, rowHits[h])
 				h += 1
 			}
+			if singleTarget && votes.Len() > 0 {
+				var vi: I64 = 0
+				var consensus = false
+				for vi < votes.Len() {
+					if votes[vi].count >= minVotes {
+						consensus = true
+						break
+					}
+					vi += 1
+				}
+				if consensus {
+					break
+				}
+			}
 		}
 		y += step
 	}
 	// Accept entries confirmed by >= 2 rows when image is tall enough, else allow single-row hit.
-	let minVotes = if m.height >= step * 4 { 2 } else { 1 }
 	var i: I64 = 0
 	for i < votes.Len() && results.Len() < maxOut {
 		let v = votes[i]
@@ -182,19 +235,23 @@ fun DecodeMatrixPass(
 		var i: I64 = 0
 		for i < qrHits.Len() && results.Len() < maxOut {
 			let hit = qrHits[i]
-			let mappedPts = List[Point].WithCapacity(hit.points.Len())
-			var p: I64 = 0
-			for p < hit.points.Len() {
-				mappedPts.Push(RotPointToOrig(hit.points[p], rotCount, origW, origH))
-				p += 1
-			}
-			let res = ScanResult{
-				format: hit.format
-				text: hit.text
-				rawBytes: hit.rawBytes
-				ecLevel: hit.ecLevel
-				points: mappedPts
-				parsed: hit.parsed
+			let res = if rotCount == 0 {
+				hit
+			} else {
+				let mappedPts = List[Point].WithCapacity(hit.points.Len())
+				var p: I64 = 0
+				for p < hit.points.Len() {
+					mappedPts.Push(RotPointToOrig(hit.points[p], rotCount, origW, origH))
+					p += 1
+				}
+				ScanResult{
+					format: hit.format
+					text: hit.text
+					rawBytes: hit.rawBytes
+					ecLevel: hit.ecLevel
+					points: mappedPts
+					parsed: hit.parsed
+				}
 			}
 			var dup = false
 			var j: I64 = 0
@@ -216,19 +273,23 @@ fun DecodeMatrixPass(
 		var i: I64 = 0
 		for i < linHits.Len() && results.Len() < maxOut {
 			let hit = linHits[i]
-			let mappedPts = List[Point].WithCapacity(hit.points.Len())
-			var p: I64 = 0
-			for p < hit.points.Len() {
-				mappedPts.Push(RotPointToOrig(hit.points[p], rotCount, origW, origH))
-				p += 1
-			}
-			let res = ScanResult{
-				format: hit.format
-				text: hit.text
-				rawBytes: hit.rawBytes
-				ecLevel: hit.ecLevel
-				points: mappedPts
-				parsed: hit.parsed
+			let res = if rotCount == 0 {
+				hit
+			} else {
+				let mappedPts = List[Point].WithCapacity(hit.points.Len())
+				var p: I64 = 0
+				for p < hit.points.Len() {
+					mappedPts.Push(RotPointToOrig(hit.points[p], rotCount, origW, origH))
+					p += 1
+				}
+				ScanResult{
+					format: hit.format
+					text: hit.text
+					rawBytes: hit.rawBytes
+					ecLevel: hit.ecLevel
+					points: mappedPts
+					parsed: hit.parsed
+				}
 			}
 			if !IsDuplicate1D(results, res) {
 				results.Push(res)
@@ -285,7 +346,17 @@ pub fun DecodeMultiLuma(img: LumaImage, opts: DecodeOptions) -> List[ScanResult]
 
 /// Decodes the first barcode found in a raw 8-bit grayscale `LumaImage`.
 pub fun DecodeLuma(img: LumaImage, opts: DecodeOptions) -> ScanResult ! BarcodeError {
-	let list = match DecodeMultiLuma(img, opts) {
+	_ = try ValidateMaxResults(opts.maxResults)
+	let singleOpts = DecodeOptions{
+		formats: opts.formats
+		tryHarder: opts.tryHarder
+		tryRotate: opts.tryRotate
+		tryInverted: opts.tryInverted
+		maxResults: 1
+		parsePayload: opts.parsePayload
+		itfAllowedLengths: opts.itfAllowedLengths
+	}
+	let list = match DecodeMultiLuma(img, singleOpts) {
 		.Ok(l) => l
 		.Err(e) => return .Err(e)
 	}
@@ -312,12 +383,16 @@ pub fun DecodeMultiRgba(img: RgbaImage, opts: DecodeOptions) -> List[ScanResult]
 
 /// Decodes the first barcode found in an RGBA8 image buffer.
 pub fun DecodeRgba(img: RgbaImage, opts: DecodeOptions) -> ScanResult ! BarcodeError {
-	let list = match DecodeMultiRgba(img, opts) {
+	_ = try ValidateMaxResults(opts.maxResults)
+	let luma = match RgbaToLuma(img.pixels.AsSlice(), img.width, img.height, img.stride) {
 		.Ok(l) => l
 		.Err(e) => return .Err(e)
 	}
-	if list.Len() == 0 {
-		return .Err(BarcodeError.NotFound("barcode: no barcode detected"))
+	let lumaImg = LumaImage{
+		width: img.width
+		height: img.height
+		stride: img.width
+		pixels: luma.AsSlice()
 	}
-	.Ok(list[0])
+	DecodeLuma(lumaImg, opts)
 }

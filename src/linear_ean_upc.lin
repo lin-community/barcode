@@ -1,15 +1,11 @@
 //! EAN-13, EAN-8, UPC-A, and UPC-E 1D barcode encoders and decoders with Mod-10 checksum validation.
 
-const EAN_START_END: Slice[U8] = [1u8, 1u8, 1u8]
-const EAN_MIDDLE: Slice[U8] = [1u8, 1u8, 1u8, 1u8, 1u8]
-const UPCE_END: Slice[U8] = [1u8, 1u8, 1u8, 1u8, 1u8, 1u8]
+const EAN_START_END: Slice[U8] = b"\x01\x01\x01"
+const EAN_MIDDLE: Slice[U8] = b"\x01\x01\x01\x01\x01"
+const UPCE_END: Slice[U8] = b"\x01\x01\x01\x01\x01\x01"
 
 // 10 digits x 4 run widths (sum = 7 each) for L-code (odd parity). G-code is reversed L-code.
-const EAN_L_PATTERNS: Slice[U8] = [
-	3u8, 2u8, 1u8, 1u8, 2u8, 2u8, 2u8, 1u8, 2u8, 1u8, 2u8, 2u8, 1u8, 4u8, 1u8, 1u8, 1u8, 1u8, 3u8,
-	2u8, 1u8, 2u8, 3u8, 1u8, 1u8, 1u8, 1u8, 4u8, 1u8, 3u8, 1u8, 2u8, 1u8, 2u8, 1u8, 3u8, 3u8, 1u8,
-	1u8, 2u8,
-]
+const EAN_L_PATTERNS: Slice[U8] = b"\x03\x02\x01\x01\x02\x02\x02\x01\x02\x01\x02\x02\x01\x04\x01\x01\x01\x01\x03\x02\x01\x02\x03\x01\x01\x01\x01\x04\x01\x03\x01\x02\x01\x02\x01\x03\x03\x01\x01\x02"
 
 // 0
 // 1
@@ -23,15 +19,10 @@ const EAN_L_PATTERNS: Slice[U8] = [
 // 9
 
 // Bitmask for EAN-13 first-digit L(0)/G(1) parity across the left 6 digits (bit 5 = digit 0).
-const EAN13_FIRST_DIGIT_MASKS: Slice[U8] = [
-	0x00u8, 0x0Bu8, 0x0Du8, 0x0Eu8, 0x13u8, 0x19u8, 0x1Cu8, 0x15u8, 0x16u8, 0x1Au8,
-]
+const EAN13_FIRST_DIGIT_MASKS: Slice[U8] = b"\x00\x0b\x0d\x0e\x13\x19\x1c\x15\x16\x1a"
 
 // Parity bitmasks for UPC-E (number system 0 in entries 0..9, number system 1 in entries 10..19).
-const UPCE_CHECK_MASKS: Slice[U8] = [
-	0x38u8, 0x34u8, 0x32u8, 0x31u8, 0x2Cu8, 0x26u8, 0x23u8, 0x2Au8, 0x29u8, 0x25u8, 0x07u8, 0x0Bu8,
-	0x0Du8, 0x0Eu8, 0x13u8, 0x19u8, 0x1Cu8, 0x15u8, 0x16u8, 0x1Au8,
-]
+const UPCE_CHECK_MASKS: Slice[U8] = b"\x38\x34\x32\x31\x2c\x26\x23\x2a\x29\x25\x07\x0b\x0d\x0e\x13\x19\x1c\x15\x16\x1a"
 
 /// Computes the standard GS1 Modulo-10 check digit for a numeric digit string (without check digit).
 pub fun ComputeMod10CheckDigit(digits: Slice[U8]) -> I64 {
@@ -349,167 +340,167 @@ pub fun DecodeEanUpcRow(
 	}
 	var start: I64 = 1 // Odd index => dark bar.
 	for start + 10 < n {
-		let sd = PatternDistance(runs, start, EAN_START_END, 3, 0.42, 0.70)
-		if sd >= 0.0 {
-			let guardW = SumRuns(runs, start, 3)
-			if HasQuietZoneBefore(runs, start, guardW) {
-				let x0 = starts[start] as I64
-				// 1. Try EAN-13 / UPC-A (6 left + 5 middle + 6 right + 3 end = 59 runs total).
-				if (wantEan13 || wantUpcA) && start + 59 <= n {
-					let midOff = start + 3 + 24
-					if PatternDistance(runs, midOff, EAN_MIDDLE, 5, 0.42, 0.70) >= 0.0 &&
-							PatternDistance(runs, midOff + 5 + 24, EAN_START_END, 3, 0.42, 0.70) >= 0.0 {
-						let digits: List[U8] = [b'0']
-						var lgMask: I64 = 0
-						var ok = true
-						var i: I64 = 0
-						for i < 6 && ok {
-							let dm = MatchEanDigit(runs, start + 3 + i * 4, true)
-							if dm.digit < 0 {
-								ok = false
-							} else {
-								digits.Push(dm.digit as U8 + b'0')
-								lgMask = (lgMask << 1) | (if dm.isG { 1 } else { 0 })
-							}
-							i += 1
+		let guardW = runs[start] as I64 + runs[start + 1] as I64 + runs[start + 2] as I64
+		if HasQuietZoneBefore(runs, start, guardW) &&
+				PatternDistance(runs, start, EAN_START_END, 3, 0.42, 0.70) >= 0.0 {
+			let x0 = starts[start] as I64
+			// 1. Try EAN-13 / UPC-A (6 left + 5 middle + 6 right + 3 end = 59 runs total).
+			if (wantEan13 || wantUpcA) && start + 59 <= n {
+				let midOff = start + 3 + 24
+				if PatternDistance(runs, midOff, EAN_MIDDLE, 5, 0.42, 0.70) >= 0.0 &&
+						PatternDistance(runs, midOff + 5 + 24, EAN_START_END, 3, 0.42, 0.70) >= 0.0 {
+					var digitsArr: Array[U8, 13] = Array.Zero()
+					var lgMask: I64 = 0
+					var ok = true
+					var i: I64 = 0
+					for i < 6 && ok {
+						let dm = MatchEanDigit(runs, start + 3 + i * 4, true)
+						if dm.digit < 0 {
+							ok = false
+						} else {
+							digitsArr[1 + i] = dm.digit as U8 + b'0'
+							lgMask = (lgMask << 1) | (if dm.isG { 1 } else { 0 })
 						}
-						var first: I64 = -1
-						if ok {
-							var f: I64 = 0
-							for f < 10 {
-								if EAN13_FIRST_DIGIT_MASKS[f] as I64 == lgMask {
-									first = f
-									break
-								}
-								f += 1
+						i += 1
+					}
+					var first: I64 = -1
+					if ok {
+						var f: I64 = 0
+						for f < 10 {
+							if EAN13_FIRST_DIGIT_MASKS[f] as I64 == lgMask {
+								first = f
+								break
 							}
-							if first < 0 {
-								ok = false
-							}
+							f += 1
 						}
-						if ok {
-							digits[0] = first as U8 + b'0'
-							i = 0
-							for i < 6 && ok {
-								let dm = MatchEanDigit(runs, midOff + 5 + i * 4, false)
-								if dm.digit < 0 {
-									ok = false
-								} else {
-									digits.Push(dm.digit as U8 + b'0')
-								}
-								i += 1
-							}
-						}
-						if ok && VerifyMod10(digits.AsSlice()) {
-							let endRun = start + 58
-							let x1 = starts[endRun] as I64 + runs[endRun] as I64
-							let qzAfterOk = endRun + 1 >= n || runs[endRun + 1] as I64 * 2 >= guardW
-							if qzAfterOk {
-								if first == 0 && wantUpcA {
-									let upcText = String.FromBytes(digits.AsSlice()[1..13])
-									return .Some(MakeLinearResult(.UpcA, upcText, y, x0, x1, reversed, imgWidth, opts.parsePayload))
-								}
-								if wantEan13 {
-									let eanText = String.FromBytes(digits.AsSlice())
-									return .Some(MakeLinearResult(.Ean13, eanText, y, x0, x1, reversed, imgWidth, opts.parsePayload))
-								}
-							}
+						if first < 0 {
+							ok = false
 						}
 					}
-				}
-				// 2. Try EAN-8 (4 left + 5 middle + 4 right + 3 end = 43 runs total).
-				if wantEan8 && start + 43 <= n {
-					let midOff = start + 3 + 16
-					if PatternDistance(runs, midOff, EAN_MIDDLE, 5, 0.42, 0.70) >= 0.0 &&
-							PatternDistance(runs, midOff + 5 + 16, EAN_START_END, 3, 0.42, 0.70) >= 0.0 {
-						let digits: List[U8] = []
-						var ok = true
-						var i: I64 = 0
-						for i < 4 && ok {
-							let dm = MatchEanDigit(runs, start + 3 + i * 4, false)
-							if dm.digit < 0 {
-								ok = false
-							} else {
-								digits.Push(dm.digit as U8 + b'0')
-							}
-							i += 1
-						}
+					if ok {
+						digitsArr[0] = first as U8 + b'0'
 						i = 0
-						for i < 4 && ok {
+						for i < 6 && ok {
 							let dm = MatchEanDigit(runs, midOff + 5 + i * 4, false)
 							if dm.digit < 0 {
 								ok = false
 							} else {
-								digits.Push(dm.digit as U8 + b'0')
+								digitsArr[7 + i] = dm.digit as U8 + b'0'
 							}
 							i += 1
 						}
-						if ok && VerifyMod10(digits.AsSlice()) {
-							let endRun = start + 42
-							let x1 = starts[endRun] as I64 + runs[endRun] as I64
-							let qzAfterOk = endRun + 1 >= n || runs[endRun + 1] as I64 * 2 >= guardW
-							if qzAfterOk {
-								let txt = String.FromBytes(digits.AsSlice())
-								return .Some(MakeLinearResult(.Ean8, txt, y, x0, x1, reversed, imgWidth, opts.parsePayload))
+					}
+					let digits = digitsArr.AsSlice()
+					if ok && VerifyMod10(digits) {
+						let endRun = start + 58
+						let x1 = starts[endRun] as I64 + runs[endRun] as I64
+						let qzAfterOk = endRun + 1 >= n || runs[endRun + 1] as I64 * 2 >= guardW
+						if qzAfterOk {
+							if first == 0 && wantUpcA {
+								let upcText = String.FromBytes(digits[1..13])
+								return .Some(MakeLinearResult(.UpcA, upcText, y, x0, x1, reversed, imgWidth, opts.parsePayload))
+							}
+							if wantEan13 {
+								let eanText = String.FromBytes(digits)
+								return .Some(MakeLinearResult(.Ean13, eanText, y, x0, x1, reversed, imgWidth, opts.parsePayload))
 							}
 						}
 					}
 				}
-				// 3. Try UPC-E (6 middle + 6 end = 33 runs total).
-				if wantUpcE && start + 33 <= n {
-					let endOff = start + 3 + 24
-					if PatternDistance(runs, endOff, UPCE_END, 6, 0.42, 0.70) >= 0.0 {
-						let body: List[U8] = []
-						var lgMask: I64 = 0
-						var ok = true
-						var i: I64 = 0
-						for i < 6 && ok {
-							let dm = MatchEanDigit(runs, start + 3 + i * 4, true)
-							if dm.digit < 0 {
-								ok = false
-							} else {
-								body.Push(dm.digit as U8 + b'0')
-								lgMask = (lgMask << 1) | (if dm.isG { 1 } else { 0 })
-							}
-							i += 1
+			}
+			// 2. Try EAN-8 (4 left + 5 middle + 4 right + 3 end = 43 runs total).
+			if wantEan8 && start + 43 <= n {
+				let midOff = start + 3 + 16
+				if PatternDistance(runs, midOff, EAN_MIDDLE, 5, 0.42, 0.70) >= 0.0 &&
+						PatternDistance(runs, midOff + 5 + 16, EAN_START_END, 3, 0.42, 0.70) >= 0.0 {
+					var digitsArr: Array[U8, 8] = Array.Zero()
+					var ok = true
+					var i: I64 = 0
+					for i < 4 && ok {
+						let dm = MatchEanDigit(runs, start + 3 + i * 4, false)
+						if dm.digit < 0 {
+							ok = false
+						} else {
+							digitsArr[i] = dm.digit as U8 + b'0'
 						}
-						if ok {
-							var idx: I64 = 0
-							for idx < 20 {
-								if UPCE_CHECK_MASKS[idx] as I64 == lgMask {
-									let ns = (idx / 10) as U8 + b'0'
-									let chk = (idx % 10) as U8 + b'0'
-									let cand: List[U8] = [ns]
-									var k: I64 = 0
-									for k < 6 {
-										cand.Push(body[k])
-										k += 1
-									}
-									cand.Push(chk)
-									let candStr = String.FromBytes(cand.AsSlice())
-									match ExpandUpcE(candStr) {
-										.Ok(_) => {
-											let endRun = start + 32
-											let x1 = starts[endRun] as I64 + runs[endRun] as I64
-											let qzAfterOk = endRun + 1 >= n || runs[endRun + 1] as I64 * 2 >= guardW
-											if qzAfterOk {
-												return .Some(MakeLinearResult(
-													.UpcE,
-													candStr,
-													y,
-													x0,
-													x1,
-													reversed,
-													imgWidth,
-													opts.parsePayload,
-												))
-											}
+						i += 1
+					}
+					i = 0
+					for i < 4 && ok {
+						let dm = MatchEanDigit(runs, midOff + 5 + i * 4, false)
+						if dm.digit < 0 {
+							ok = false
+						} else {
+							digitsArr[4 + i] = dm.digit as U8 + b'0'
+						}
+						i += 1
+					}
+					let digits = digitsArr.AsSlice()
+					if ok && VerifyMod10(digits) {
+						let endRun = start + 42
+						let x1 = starts[endRun] as I64 + runs[endRun] as I64
+						let qzAfterOk = endRun + 1 >= n || runs[endRun + 1] as I64 * 2 >= guardW
+						if qzAfterOk {
+							let txt = String.FromBytes(digits)
+							return .Some(MakeLinearResult(.Ean8, txt, y, x0, x1, reversed, imgWidth, opts.parsePayload))
+						}
+					}
+				}
+			}
+			// 3. Try UPC-E (6 middle + 6 end = 33 runs total).
+			if wantUpcE && start + 33 <= n {
+				let endOff = start + 3 + 24
+				if PatternDistance(runs, endOff, UPCE_END, 6, 0.42, 0.70) >= 0.0 {
+					var bodyArr: Array[U8, 6] = Array.Zero()
+					var lgMask: I64 = 0
+					var ok = true
+					var i: I64 = 0
+					for i < 6 && ok {
+						let dm = MatchEanDigit(runs, start + 3 + i * 4, true)
+						if dm.digit < 0 {
+							ok = false
+						} else {
+							bodyArr[i] = dm.digit as U8 + b'0'
+							lgMask = (lgMask << 1) | (if dm.isG { 1 } else { 0 })
+						}
+						i += 1
+					}
+					if ok {
+						var candArr: Array[U8, 8] = Array.Zero()
+						var idx: I64 = 0
+						for idx < 20 {
+							if UPCE_CHECK_MASKS[idx] as I64 == lgMask {
+								candArr[0] = (idx / 10) as U8 + b'0'
+								candArr[1] = bodyArr[0]
+								candArr[2] = bodyArr[1]
+								candArr[3] = bodyArr[2]
+								candArr[4] = bodyArr[3]
+								candArr[5] = bodyArr[4]
+								candArr[6] = bodyArr[5]
+								candArr[7] = (idx % 10) as U8 + b'0'
+								let candStr = String.FromBytes(candArr.AsSlice())
+								match ExpandUpcE(candStr) {
+									.Ok(_) => {
+										let endRun = start + 32
+										let x1 = starts[endRun] as I64 + runs[endRun] as I64
+										let qzAfterOk = endRun + 1 >= n || runs[endRun + 1] as I64 * 2 >= guardW
+										if qzAfterOk {
+											return .Some(MakeLinearResult(
+												.UpcE,
+												candStr,
+												y,
+												x0,
+												x1,
+												reversed,
+												imgWidth,
+												opts.parsePayload,
+											))
 										}
-										.Err(_) => {}
 									}
+									.Err(_) => {}
 								}
-								idx += 1
 							}
+							idx += 1
 						}
 					}
 				}

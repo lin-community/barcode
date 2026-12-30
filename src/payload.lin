@@ -410,8 +410,32 @@ pub fun EncodeOtpAuth(p: OtpAuthPayload) -> String ! BarcodeError {
 	.Ok(sb.Build())
 }
 
+@NoGC
+fun HasPrefixAsciiCI(b: Slice[U8], lowerPrefix: Slice[U8]) -> Bool {
+	let pLen = lowerPrefix.Len()
+	if b.Len() < pLen {
+		return false
+	}
+	var i: I64 = 0
+	for i < pLen {
+		var c = b[i]
+		if c >= b'A' && c <= b'Z' {
+			c = c + 32u8
+		}
+		if c != lowerPrefix[i] {
+			return false
+		}
+		i += 1
+	}
+	true
+}
+
 /// Dispatches decoded text to the matching business payload parser (returns `.None` for plain text).
 pub fun ParsePayload(text: String) -> ?ParsedPayload {
+	let b = text.Bytes()
+	if b.Len() < 4 {
+		return .None
+	}
 	if text.StartsWith("WIFI:") {
 		return match ParseWifi(text) {
 			.Ok(w) => .Some(.WiFi(w))
@@ -430,14 +454,13 @@ pub fun ParsePayload(text: String) -> ?ParsedPayload {
 			.Err(_) => .None
 		}
 	}
-	let lower = text.ToAsciiLower()
-	if lower.StartsWith("otpauth://") {
+	if HasPrefixAsciiCI(b, b"otpauth://") {
 		return match ParseOtpAuth(text) {
 			.Ok(o) => .Some(.OtpAuth(o))
 			.Err(_) => .None
 		}
 	}
-	if text.StartsWith("0002") && text.Len() >= 12 {
+	if text.StartsWith("0002") && b.Len() >= 12 {
 		return match ParseEmvCo(text) {
 			.Ok(e) => .Some(.EmvCo(e))
 			.Err(_) => .None
@@ -449,22 +472,22 @@ pub fun ParsePayload(text: String) -> ?ParsedPayload {
 			.Err(_) => .None
 		}
 	}
-	if lower.StartsWith("mailto:") {
+	if HasPrefixAsciiCI(b, b"mailto:") {
 		let rest = text.Slice(7, text.Len())
 		return .Some(.Email(SimplePayload{ value: rest; extra: "" }))
 	}
-	if lower.StartsWith("tel:") {
+	if HasPrefixAsciiCI(b, b"tel:") {
 		return .Some(.Tel(text.Slice(4, text.Len())))
 	}
-	if lower.StartsWith("smsto:") || lower.StartsWith("sms:") {
-		let start = if lower.StartsWith("smsto:") { 6 } else { 4 }
+	if HasPrefixAsciiCI(b, b"smsto:") || HasPrefixAsciiCI(b, b"sms:") {
+		let start = if HasPrefixAsciiCI(b, b"smsto:") { 6 } else { 4 }
 		let rest = text.Slice(start, text.Len())
 		match rest.IndexOf(":") {
 			.Some(c) => return .Some(.Sms(SimplePayload{ value: rest.Slice(0, c); extra: rest.Slice(c + 1, rest.Len()) }))
 			.None => return .Some(.Sms(SimplePayload{ value: rest; extra: "" }))
 		}
 	}
-	if lower.StartsWith("geo:") {
+	if HasPrefixAsciiCI(b, b"geo:") {
 		let rest = text.Slice(4, text.Len())
 		match rest.IndexOf(",") {
 			.Some(c) => return .Some(.Geo(SimplePayload{ value: rest.Slice(0, c); extra: rest.Slice(c + 1, rest.Len()) }))
@@ -474,7 +497,7 @@ pub fun ParsePayload(text: String) -> ?ParsedPayload {
 	if text.StartsWith("BEGIN:VEVENT") {
 		return .Some(.VEvent(SimplePayload{ value: text; extra: "" }))
 	}
-	if lower.StartsWith("http://") || lower.StartsWith("https://") {
+	if HasPrefixAsciiCI(b, b"http://") || HasPrefixAsciiCI(b, b"https://") {
 		return .Some(.Uri(text))
 	}
 	.None

@@ -28,11 +28,28 @@ fun CheckRatio11311(c0: I64, c1: I64, c2: I64, c3: I64, c4: I64) -> Bool {
 	if total < 7 {
 		return false
 	}
-	let modSize = total as F64 / 7.0
-	let maxVar = modSize * 0.65
-	math.Abs(c0 as F64 - modSize) < maxVar && math.Abs(c1 as F64 - modSize) < maxVar &&
-		math.Abs(c2 as F64 - 3.0 * modSize) < maxVar * 2.2 &&
-		math.Abs(c3 as F64 - modSize) < maxVar && math.Abs(c4 as F64 - modSize) < maxVar
+	// Exact integer equivalent of:
+	//   |c2 - 3*total/7| < (total/7) * 0.65 * 2.2  <=>  |7*c2 - 3*total| * 100 < total * 143
+	//   |cK - total/7|   < (total/7) * 0.65        <=>  |7*cK - total| * 20 < total * 13
+	let d2 = 7 * c2 - 3 * total
+	if (if d2 < 0 { -d2 } else { d2 }) * 100 >= total * 143 {
+		return false
+	}
+	let lim = total * 13
+	let d0 = 7 * c0 - total
+	if (if d0 < 0 { -d0 } else { d0 }) * 20 >= lim {
+		return false
+	}
+	let d1 = 7 * c1 - total
+	if (if d1 < 0 { -d1 } else { d1 }) * 20 >= lim {
+		return false
+	}
+	let d3 = 7 * c3 - total
+	if (if d3 < 0 { -d3 } else { d3 }) * 20 >= lim {
+		return false
+	}
+	let d4 = 7 * c4 - total
+	(if d4 < 0 { -d4 } else { d4 }) * 20 < lim
 }
 
 @NoGC
@@ -42,28 +59,33 @@ fun CenterFromEnd(c0: I64, c1: I64, c2: I64, c3: I64, c4: I64, end: I64) -> F64 
 
 @NoGC
 fun CrossCheckVertical(m: BitMatrix, startI: I64, centerJ: I64, maxCount: I64, origTotal: I64) -> F64 {
+	let w = m.width
 	let maxI = m.height
+	if centerJ < 0 || centerJ >= w {
+		return -1.0
+	}
+	let bits = m.bits.AsSlice()
 	var s0: I64 = 0
 	var s1: I64 = 0
 	var s2: I64 = 0
 	var s3: I64 = 0
 	var s4: I64 = 0
 	var i = startI
-	for i >= 0 && MatrixGet(m, centerJ, i) {
+	for i >= 0 && bits[i * w + centerJ] != 0u8 {
 		s2 += 1
 		i -= 1
 	}
 	if i < 0 {
 		return -1.0
 	}
-	for i >= 0 && !MatrixGet(m, centerJ, i) && s1 <= maxCount {
+	for i >= 0 && bits[i * w + centerJ] == 0u8 && s1 <= maxCount {
 		s1 += 1
 		i -= 1
 	}
 	if i < 0 || s1 > maxCount {
 		return -1.0
 	}
-	for i >= 0 && MatrixGet(m, centerJ, i) && s0 <= maxCount {
+	for i >= 0 && bits[i * w + centerJ] != 0u8 && s0 <= maxCount {
 		s0 += 1
 		i -= 1
 	}
@@ -72,21 +94,21 @@ fun CrossCheckVertical(m: BitMatrix, startI: I64, centerJ: I64, maxCount: I64, o
 	}
 
 	i = startI + 1
-	for i < maxI && MatrixGet(m, centerJ, i) {
+	for i < maxI && bits[i * w + centerJ] != 0u8 {
 		s2 += 1
 		i += 1
 	}
 	if i == maxI {
 		return -1.0
 	}
-	for i < maxI && !MatrixGet(m, centerJ, i) && s3 < maxCount {
+	for i < maxI && bits[i * w + centerJ] == 0u8 && s3 < maxCount {
 		s3 += 1
 		i += 1
 	}
 	if i == maxI || s3 >= maxCount {
 		return -1.0
 	}
-	for i < maxI && MatrixGet(m, centerJ, i) && s4 < maxCount {
+	for i < maxI && bits[i * w + centerJ] != 0u8 && s4 < maxCount {
 		s4 += 1
 		i += 1
 	}
@@ -106,27 +128,32 @@ fun CrossCheckVertical(m: BitMatrix, startI: I64, centerJ: I64, maxCount: I64, o
 @NoGC
 fun CrossCheckHorizontal(m: BitMatrix, startJ: I64, centerI: I64, maxCount: I64, origTotal: I64) -> F64 {
 	let maxJ = m.width
+	if centerI < 0 || centerI >= m.height {
+		return -1.0
+	}
+	let bits = m.bits.AsSlice()
+	let rowOff = centerI * maxJ
 	var s0: I64 = 0
 	var s1: I64 = 0
 	var s2: I64 = 0
 	var s3: I64 = 0
 	var s4: I64 = 0
 	var j = startJ
-	for j >= 0 && MatrixGet(m, j, centerI) {
+	for j >= 0 && bits[rowOff + j] != 0u8 {
 		s2 += 1
 		j -= 1
 	}
 	if j < 0 {
 		return -1.0
 	}
-	for j >= 0 && !MatrixGet(m, j, centerI) && s1 <= maxCount {
+	for j >= 0 && bits[rowOff + j] == 0u8 && s1 <= maxCount {
 		s1 += 1
 		j -= 1
 	}
 	if j < 0 || s1 > maxCount {
 		return -1.0
 	}
-	for j >= 0 && MatrixGet(m, j, centerI) && s0 <= maxCount {
+	for j >= 0 && bits[rowOff + j] != 0u8 && s0 <= maxCount {
 		s0 += 1
 		j -= 1
 	}
@@ -135,21 +162,21 @@ fun CrossCheckHorizontal(m: BitMatrix, startJ: I64, centerI: I64, maxCount: I64,
 	}
 
 	j = startJ + 1
-	for j < maxJ && MatrixGet(m, j, centerI) {
+	for j < maxJ && bits[rowOff + j] != 0u8 {
 		s2 += 1
 		j += 1
 	}
 	if j == maxJ {
 		return -1.0
 	}
-	for j < maxJ && !MatrixGet(m, j, centerI) && s3 < maxCount {
+	for j < maxJ && bits[rowOff + j] == 0u8 && s3 < maxCount {
 		s3 += 1
 		j += 1
 	}
 	if j == maxJ || s3 >= maxCount {
 		return -1.0
 	}
-	for j < maxJ && MatrixGet(m, j, centerI) && s4 < maxCount {
+	for j < maxJ && bits[rowOff + j] != 0u8 && s4 < maxCount {
 		s4 += 1
 		j += 1
 	}
@@ -211,73 +238,69 @@ pub fun FindFinderPatterns(m: BitMatrix, tryHarder: Bool) -> List[FinderPattern]
 		iSkip = 3
 	}
 
+	let bits = m.bits.AsSlice()
 	var i = iSkip - 1
 	for i < maxI {
+		let rowOff = i * maxJ
 		var c0: I64 = 0
 		var c1: I64 = 0
 		var c2: I64 = 0
 		var c3: I64 = 0
 		var c4: I64 = 0
-		var state: I64 = 0
 		var j: I64 = 0
-		for j < maxJ {
-			if MatrixGet(m, j, i) {
-				if (state & 1) == 1 {
-					state += 1
-				}
-				match state {
-					0 => c0 += 1
-					2 => c2 += 1
-					_ => c4 += 1
-				}
-			} else {
-				if (state & 1) == 0 {
-					if state == 4 {
-						if CheckRatio11311(c0, c1, c2, c3, c4) {
-							let total = c0 + c1 + c2 + c3 + c4
-							let cx0 = CenterFromEnd(c0, c1, c2, c3, c4, j)
-							let cy = CrossCheckVertical(m, i, cx0 as I64, c2, total)
-							if cy >= 0.0 {
-								let cx = CrossCheckHorizontal(m, cx0 as I64, cy as I64, c2, total)
-								if cx >= 0.0 {
-									MergeCandidate(var patterns, cx, cy, total as F64 / 7.0)
-								}
-							}
-						}
-						c0 = c2
-						c1 = c3
-						c2 = c4
-						c3 = 1
-						c4 = 0
-						state = 3
-					} else {
-						state += 1
-						match state {
-							1 => c1 += 1
-							_ => c3 += 1
-						}
-					}
-				} else {
-					match state {
-						1 => c1 += 1
-						_ => c3 += 1
-					}
-				}
-			}
+		// Skip leading white quiet zone directly.
+		for j < maxJ && bits[rowOff + j] == 0u8 {
 			j += 1
 		}
-		if CheckRatio11311(c0, c1, c2, c3, c4) {
-			let total = c0 + c1 + c2 + c3 + c4
-			let cx0 = CenterFromEnd(c0, c1, c2, c3, c4, maxJ)
-			let cy = CrossCheckVertical(m, i, cx0 as I64, c2, total)
-			if cy >= 0.0 {
-				let cx = CrossCheckHorizontal(m, cx0 as I64, cy as I64, c2, total)
-				if cx >= 0.0 {
-					MergeCandidate(var patterns, cx, cy, total as F64 / 7.0)
+		for j < maxJ {
+			// Dark run.
+			let dStart = j
+			for j < maxJ && bits[rowOff + j] != 0u8 {
+				j += 1
+			}
+			let darkLen = j - dStart
+			if c0 == 0 {
+				c0 = darkLen
+			} else if c2 == 0 {
+				c2 = darkLen
+			} else {
+				c4 = darkLen
+				if CheckRatio11311(c0, c1, c2, c3, c4) {
+					let total = c0 + c1 + c2 + c3 + c4
+					let cx0 = CenterFromEnd(c0, c1, c2, c3, c4, j)
+					let cy = CrossCheckVertical(m, i, cx0 as I64, c2, total)
+					if cy >= 0.0 {
+						let cx = CrossCheckHorizontal(m, cx0 as I64, cy as I64, c2, total)
+						if cx >= 0.0 {
+							MergeCandidate(var patterns, cx, cy, total as F64 / 7.0)
+						}
+					}
 				}
+				c0 = c2
+				c1 = c3
+				c2 = c4
+				c3 = 0
+				c4 = 0
+			}
+			if j >= maxJ {
+				break
+			}
+			// Light run.
+			let lStart = j
+			for j < maxJ && bits[rowOff + j] == 0u8 {
+				j += 1
+			}
+			let lightLen = j - lStart
+			if c2 == 0 {
+				c1 = lightLen
+			} else {
+				c3 = lightLen
 			}
 		}
 		i += iSkip
+	}
+	if patterns.Len() < 3 {
+		return patterns
 	}
 	// Keep only patterns confirmed at least twice when possible.
 	let strong: List[FinderPattern] = []
@@ -357,18 +380,21 @@ pub fun FindAlignmentNear(m: BitMatrix, estX: F64, estY: F64, modSize: F64, sear
 		y1 = m.height - 1
 	}
 
+	let bits = m.bits.AsSlice()
+	let w = m.width
 	var bestScore: F64 = 1e18
 	var bestX: F64 = -1.0
 	var bestY: F64 = -1.0
 	var y = y0
 	for y <= y1 {
+		let rowOff = y * w
 		var c0: I64 = 0 // light
 		var c1: I64 = 0 // dark (center)
 		var c2: I64 = 0 // light
 		var state: I64 = 0
 		var x = x0
 		for x <= x1 {
-			if !MatrixGet(m, x, y) {
+			if bits[rowOff + x] == 0u8 {
 				if state == 0 {
 					c0 += 1
 				} else if state == 1 {
@@ -392,30 +418,30 @@ pub fun FindAlignmentNear(m: BitMatrix, estX: F64, estY: F64, modSize: F64, sear
 						let fx = (x - c2) as F64 - c1 as F64 * 0.5
 						let ix = fx as I64
 						// Verify vertical LIGHT-DARK-LIGHT and outer DARK border ring.
-						if MatrixGet(m, ix, y) {
+						if ix >= 0 && ix < w && bits[rowOff + ix] != 0u8 {
 							var vMid: I64 = 1
 							var vy = y - 1
-							for vy >= y0 && MatrixGet(m, ix, vy) {
+							for vy >= y0 && bits[vy * w + ix] != 0u8 {
 								vMid += 1
 								vy -= 1
 							}
 							var vTopL: I64 = 0
-							for vy >= y0 && !MatrixGet(m, ix, vy) {
+							for vy >= y0 && bits[vy * w + ix] == 0u8 {
 								vTopL += 1
 								vy -= 1
 							}
-							let topDark = vy >= y0 && MatrixGet(m, ix, vy)
+							let topDark = vy >= y0 && bits[vy * w + ix] != 0u8
 							vy = y + 1
-							for vy <= y1 && MatrixGet(m, ix, vy) {
+							for vy <= y1 && bits[vy * w + ix] != 0u8 {
 								vMid += 1
 								vy += 1
 							}
 							var vBotL: I64 = 0
-							for vy <= y1 && !MatrixGet(m, ix, vy) {
+							for vy <= y1 && bits[vy * w + ix] == 0u8 {
 								vBotL += 1
 								vy += 1
 							}
-							let botDark = vy <= y1 && MatrixGet(m, ix, vy)
+							let botDark = vy <= y1 && bits[vy * w + ix] != 0u8
 							let vAvg = (vTopL + vMid + vBotL) as F64 / 3.0
 							if topDark && botDark && vTopL > 0 && vBotL > 0 &&
 									math.Abs(vAvg - modSize) <= modSize * 0.65 {
@@ -523,18 +549,29 @@ pub fun SampleQrGrid(src: BitMatrix, quad: QrQuad) -> ?BitMatrix {
 		quad.bl.x,
 		quad.bl.y,
 	)
-	var grid = NewBitMatrix(dim, dim)
+	let grid = NewBitMatrix(dim, dim)
+	let gridBits = grid.bits.AsSlice()
+	let srcBits = src.bits.AsSlice()
+	let srcW = src.width
+	let srcH = src.height
 	var y: I64 = 0
 	for y < dim {
 		let fy = y as F64 + 0.5
+		let baseX = h.a21 * fy + h.a31
+		let baseY = h.a22 * fy + h.a32
+		let baseD = h.a23 * fy + h.a33
+		let gridRow = y * dim
 		var x: I64 = 0
 		for x < dim {
 			let fx = x as F64 + 0.5
-			let pt = h.Transform(fx, fy)
-			let ix = pt.x as I64
-			let iy = pt.y as I64
-			if ix >= 0 && iy >= 0 && ix < src.width && iy < src.height {
-				MatrixSet(var grid, x, y, MatrixGet(src, ix, iy))
+			let denom = h.a13 * fx + baseD
+			if math.Abs(denom) < 1e-12 {
+				return .None
+			}
+			let ix = ((h.a11 * fx + baseX) / denom) as F32 as I64
+			let iy = ((h.a12 * fx + baseY) / denom) as F32 as I64
+			if ix >= 0 && iy >= 0 && ix < srcW && iy < srcH {
+				gridBits[gridRow + x] = srcBits[iy * srcW + ix]
 			} else {
 				return .None
 			}

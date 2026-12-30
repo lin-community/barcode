@@ -50,23 +50,22 @@ let svg = match barcode.ToSvg1D(code, 3, 60, 12, "#000000", "#ffffff") {
 
 ## 安全边界说明
 
-`unsafe` 仅限于 `src/binarize.lin` 内对已通过维度预算校验的 `fixed` 缓冲区指针执行 `core.simd.I32x4` 灰度转换与 8×8 分块二值化热循环，每处均附 `// SAFETY:` 注释；其余全部非测试源码零 `unsafe`、零 FFI。
+`unsafe` 仅限于 `src/binarize.lin` 内对已通过维度预算校验的 `fixed` 缓冲区指针与预分配未初始化输出缓冲执行 8 像素 SWAR `U64`（非小端回退 `core.simd.I32x4`）灰度转换与无分支 SWAR 8×8 分块二值化热循环，每处均附 `// SAFETY:` 注释；其余全部非测试源码零 `unsafe`、零 FFI。
 
 ## 性能基线
 
-官方隔离工具链 Lin `0.21.0`（`aarch64-macos`，`lin bench .`，`samples=10, warmup=50ms, time=250ms`）：
+官方隔离工具链 Lin `0.22.0-rc.1`（`aarch64-macos`，`lin bench --opt speed --samples 5 --time 200ms .`）：
 
-| 基准测试 | 中位数 | 吞吐量 | B/op | allocs/op |
-| :--- | ---: | ---: | ---: | ---: |
-| `BenchRgbaToLumaAndBinarize720p` | 11.7 ms | 301.5 MB/s | 1.8 MB | 6 |
-| `BenchQrV4Decode` | 671.5 us | 38.2 MB/s | 40.2 KB | 72 |
-| `BenchCode128Decode` | 5.0 ms | 9.7 MB/s | 99.6 KB | 1388 |
-| `BenchRsCorrectQrBlock` | 88.2 us | 1.4 MB/s | 1.8 KB | 44 |
+| 基准测试 | `0.1.2` 中位数 | `0.1.3` 中位数 | 加速比 | `0.1.3` 吞吐量 | B/op（`0.1.2 -> 0.1.3`） | allocs/op（`0.1.2 -> 0.1.3`） |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `BenchRgbaToLumaAndBinarize720p` | 10.7 ms | **2.6 ms** | **4.12x** | 1.32 GB/s | 1.8 MB -> 1.8 MB | 6 -> 6 |
+| `BenchQrV4Decode` | 418.4 us | **124.9 us** | **3.35x** | 205.4 MB/s | 40.2 KB -> 32.1 KB | 72 -> 23 |
+| `BenchCode128Decode` | 2.7 ms | **286.3 us** | **9.43x** | 169.1 MB/s | 99.6 KB -> 59.4 KB | 1388 -> 48 |
+| `BenchRsCorrectQrBlock` | 62.2 us | **16.4 us** | **3.79x** | 7.5 MB/s | 1.8 KB -> 169 B | 44 -> 2 |
 
 ## 已知限制
 
 - Phase 2 码制（`DataMatrix`、`Pdf417`、`Aztec`）仅预留枚举变体，传入 `Encode1D` 返回 `.Unsupported`。
-- 在 `aarch64-macos` 上，`BenchRgbaToLumaAndBinarize720p`（`1280×720` RGBA 转灰度 + 8×8 `HybridBinarizer`）受限于 `core.simd.I32x4` 交错 RGBA 标量加载；后续可随原生 SIMD 反交错指令演进进一步加速。
 - QR Kanji 段在 `ScanResult.rawBytes` 中透传原始 Shift-JIS 字节，不做 UTF-8 转码。
 
 ## 许可证
