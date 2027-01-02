@@ -54,14 +54,14 @@ let svg = match barcode.ToSvg1D(code, 3, 60, 12, "#000000", "#ffffff") {
 
 ## 性能基线
 
-官方隔离工具链 Lin `0.22.0-rc.1`（`aarch64-macos`，`lin bench --opt speed --samples 5 --time 200ms .`）：
+官方工具链 Lin `0.22.0`（`aarch64-macos`，`lin bench --opt speed --time 100ms --samples 3 .`）：
 
-| 基准测试 | `0.1.2` 中位数 | `0.1.3` 中位数 | 加速比 | `0.1.3` 吞吐量 | B/op（`0.1.2 -> 0.1.3`） | allocs/op（`0.1.2 -> 0.1.3`） |
+| 基准测试 | `0.1.2` 中位数 | `0.1.5` 中位数 | 加速比 | `0.1.5` 吞吐量 | B/op（`0.1.2 -> 0.1.5`） | allocs/op（`0.1.2 -> 0.1.5`） |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `BenchRgbaToLumaAndBinarize720p` | 10.7 ms | **2.6 ms** | **4.12x** | 1.32 GB/s | 1.8 MB -> 1.8 MB | 6 -> 6 |
-| `BenchQrV4Decode` | 418.4 us | **124.9 us** | **3.35x** | 205.4 MB/s | 40.2 KB -> 32.1 KB | 72 -> 23 |
-| `BenchCode128Decode` | 2.7 ms | **286.3 us** | **9.43x** | 169.1 MB/s | 99.6 KB -> 59.4 KB | 1388 -> 48 |
-| `BenchRsCorrectQrBlock` | 62.2 us | **16.4 us** | **3.79x** | 7.5 MB/s | 1.8 KB -> 169 B | 44 -> 2 |
+| `BenchRgbaToLumaAndBinarize720p` | 10.7 ms | **2.5 ms** | **4.28x** | 1.35 GB/s | 1.8 MB -> 1.8 MB | 6 -> 6 |
+| `BenchQrV4Decode` | 418.4 us | **116.7 us** | **3.59x** | 219.9 MB/s | 40.2 KB -> 32.1 KB | 72 -> 23 |
+| `BenchCode128Decode` | 2.7 ms | **328.1 us** | **8.23x** | 147.6 MB/s | 99.6 KB -> 59.4 KB | 1388 -> 48 |
+| `BenchRsCorrectQrBlock` | 62.2 us | **16.2 us** | **3.84x** | 7.5 MB/s | 1.8 KB -> 170 B | 44 -> 2 |
 
 ## 已知限制
 

@@ -1,0 +1,297 @@
+// QR Code finder triplet ordering, alignment detection, perspective grid sampling, and corner projection.
+
+@NoGC
+fun Dist2(ax: F64, ay: F64, bx: F64, by: F64) -> F64 {
+	let dx = ax - bx
+	let dy = ay - by
+	dx * dx + dy * dy
+}
+
+/// Ordered finder triplet `(topLeft, topRight, bottomLeft)`.
+pub struct FinderTriplet {
+	pub tl: FinderPattern
+	pub tr: FinderPattern
+	pub bl: FinderPattern
+}
+
+/// Orders 3 finder patterns into `FinderTriplet{ tl, tr, bl }` using hypotenuse & cross product.
+pub fun OrderFinderTriplet(p0: FinderPattern, p1: FinderPattern, p2: FinderPattern) -> FinderTriplet {
+	let d01 = Dist2(p0.x, p0.y, p1.x, p1.y)
+	let d12 = Dist2(p1.x, p1.y, p2.x, p2.y)
+	let d02 = Dist2(p0.x, p0.y, p2.x, p2.y)
+	var b = p0
+	var a = p1
+	var c = p2
+	if d12 >= d01 && d12 >= d02 {
+		b = p0
+		a = p1
+		c = p2
+	} else if d02 >= d01 && d02 >= d12 {
+		b = p1
+		a = p0
+		c = p2
+	} else {
+		b = p2
+		a = p0
+		c = p1
+	}
+	// In image coordinates (+Y down), (c - b) x (a - b) > 0 means a is BL and c is TR; swap so (TR, BL) is clockwise.
+	let cross = (c.x - b.x) * (a.y - b.y) - (c.y - b.y) * (a.x - b.x)
+	if cross > 0.0 {
+		FinderTriplet{ tl: b; tr: c; bl: a }
+	} else {
+		FinderTriplet{ tl: b; tr: a; bl: c }
+	}
+}
+
+/// Searches for a 1:1:1 dark-light-dark alignment pattern near `(estX, estY)`.
+@NoGC
+pub fun FindAlignmentNear(m: BitMatrix, estX: F64, estY: F64, modSize: F64, searchRadius: I64) -> ?Point {
+	let cx = estX as I64
+	let cy = estY as I64
+	var x0 = cx - searchRadius
+	var y0 = cy - searchRadius
+	var x1 = cx + searchRadius
+	var y1 = cy + searchRadius
+	if x0 < 0 {
+		x0 = 0
+	}
+	if y0 < 0 {
+		y0 = 0
+	}
+	if x1 >= m.width {
+		x1 = m.width - 1
+	}
+	if y1 >= m.height {
+		y1 = m.height - 1
+	}
+
+	let bits = m.bits.AsSlice()
+	let w = m.width
+	var bestScore: F64 = 1e18
+	var bestX: F64 = -1.0
+	var bestY: F64 = -1.0
+	var y = y0
+	for y <= y1 {
+		let rowOff = y * w
+		var c0: I64 = 0 // light
+		var c1: I64 = 0 // dark (center)
+		var c2: I64 = 0 // light
+		var state: I64 = 0
+		var x = x0
+		for x <= x1 {
+			if bits[rowOff + x] == 0u8 {
+				if state == 0 {
+					c0 += 1
+				} else if state == 1 {
+					state = 2
+					c2 = 1
+				} else {
+					c2 += 1
+				}
+			} else {
+				if state == 0 && c0 > 0 {
+					state = 1
+					c1 = 1
+				} else if state == 1 {
+					c1 += 1
+				} else if state == 2 {
+					let avg = (c0 + c1 + c2) as F64 / 3.0
+					if math.Abs(avg - modSize) <= modSize * 0.65 &&
+							math.Abs(c0 as F64 - avg) <= avg * 0.65 &&
+							math.Abs(c1 as F64 - avg) <= avg * 0.65 &&
+							math.Abs(c2 as F64 - avg) <= avg * 0.65 {
+						let fx = (x - c2) as F64 - c1 as F64 * 0.5
+						let ix = fx as I64
+						// Verify vertical LIGHT-DARK-LIGHT and outer DARK border ring.
+						if ix >= 0 && ix < w && bits[rowOff + ix] != 0u8 {
+							var vMid: I64 = 1
+							var vy = y - 1
+							for vy >= y0 && bits[vy * w + ix] != 0u8 {
+								vMid += 1
+								vy -= 1
+							}
+							var vTopL: I64 = 0
+							for vy >= y0 && bits[vy * w + ix] == 0u8 {
+								vTopL += 1
+								vy -= 1
+							}
+							let topDark = vy >= y0 && bits[vy * w + ix] != 0u8
+							vy = y + 1
+							for vy <= y1 && bits[vy * w + ix] != 0u8 {
+								vMid += 1
+								vy += 1
+							}
+							var vBotL: I64 = 0
+							for vy <= y1 && bits[vy * w + ix] == 0u8 {
+								vBotL += 1
+								vy += 1
+							}
+							let botDark = vy <= y1 && bits[vy * w + ix] != 0u8
+							let vAvg = (vTopL + vMid + vBotL) as F64 / 3.0
+							if topDark && botDark && vTopL > 0 && vBotL > 0 &&
+									math.Abs(vAvg - modSize) <= modSize * 0.65 {
+								let fy = (vy - vBotL) as F64 - vMid as F64 * 0.5
+								let d = Dist2(fx, fy, estX, estY)
+								if d < bestScore {
+									bestScore = d
+									bestX = fx
+									bestY = fy
+								}
+							}
+						}
+					}
+					c0 = c2
+					c1 = 1
+					c2 = 0
+					state = 1
+				}
+			}
+			x += 1
+		}
+		y += 1
+	}
+	if bestX >= 0.0 {
+		.Some(Point{ x: bestX as F32; y: bestY as F32 })
+	} else {
+		.None
+	}
+}
+
+/// Estimates QR symbol dimension (`21 + 4*(v-1)`) from 3 ordered finder patterns.
+@NoGC
+pub fun EstimateQrDimension(tl: FinderPattern, tr: FinderPattern, bl: FinderPattern) -> I64 {
+	let modSize = (tl.moduleSize + tr.moduleSize + bl.moduleSize) / 3.0
+	if modSize < 0.5 {
+		return 0
+	}
+	let topDist = math.Sqrt(Dist2(tl.x, tl.y, tr.x, tr.y)) / modSize
+	let leftDist = math.Sqrt(Dist2(tl.x, tl.y, bl.x, bl.y)) / modSize
+	var dim = ((topDist + leftDist) * 0.5 + 0.5) as I64 + 7
+	let rem = dim % 4
+	if rem == 0 {
+		dim += 1
+	} else if rem == 2 {
+		dim -= 1
+	} else if rem == 3 {
+		dim += 2
+	}
+	if dim < 21 {
+		dim = 21
+	}
+	if dim > 177 {
+		return 0
+	}
+	dim
+}
+
+/// Samples a `dimension x dimension` QR bit grid from `src` using perspective homography.
+pub fun SampleQrGrid(src: BitMatrix, quad: QrQuad) -> ?BitMatrix {
+	let dim = quad.dimension
+	if dim < 21 || dim > 177 || (dim - 17) % 4 != 0 {
+		return .None
+	}
+	let srcX = dim as F64 - 3.5
+	let modSize = (quad.tl.moduleSize + quad.tr.moduleSize + quad.bl.moduleSize) / 3.0
+	var alignX = dim as F64 - 3.5
+	var alignY = dim as F64 - 3.5
+	var px3 = quad.tr.x - quad.tl.x + quad.bl.x
+	var py3 = quad.tr.y - quad.tl.y + quad.bl.y
+
+	if dim >= 25 {
+		let ratio = (dim - 10) as F64 / (dim - 7) as F64
+		let estX = quad.tl.x + (px3 - quad.tl.x) * ratio
+		let estY = quad.tl.y + (py3 - quad.tl.y) * ratio
+		let radius = math.MaxI64((modSize * 6.0) as I64, 12)
+		match FindAlignmentNear(src, estX, estY, modSize, radius) {
+			.Some(ap) => {
+				alignX = dim as F64 - 6.5
+				alignY = dim as F64 - 6.5
+				px3 = ap.x as F64
+				py3 = ap.y as F64
+			}
+			.None => {
+				alignX = srcX
+				alignY = srcX
+			}
+		}
+	}
+
+	let h = Homography.QuadToQuad(
+		3.5,
+		3.5,
+		srcX,
+		3.5,
+		alignX,
+		alignY,
+		3.5,
+		srcX,
+		quad.tl.x,
+		quad.tl.y,
+		quad.tr.x,
+		quad.tr.y,
+		px3,
+		py3,
+		quad.bl.x,
+		quad.bl.y,
+	)
+	let grid = NewBitMatrix(dim, dim)
+	let gridBits = grid.bits.AsSlice()
+	let srcBits = src.bits.AsSlice()
+	let srcW = src.width
+	let srcH = src.height
+	var y: I64 = 0
+	for y < dim {
+		let fy = y as F64 + 0.5
+		let baseX = h.a21 * fy + h.a31
+		let baseY = h.a22 * fy + h.a32
+		let baseD = h.a23 * fy + h.a33
+		let gridRow = y * dim
+		var x: I64 = 0
+		for x < dim {
+			let fx = x as F64 + 0.5
+			let denom = h.a13 * fx + baseD
+			if math.Abs(denom) < 1e-12 {
+				return .None
+			}
+			let ix = ((h.a11 * fx + baseX) / denom) as F32 as I64
+			let iy = ((h.a12 * fx + baseY) / denom) as F32 as I64
+			if ix >= 0 && iy >= 0 && ix < srcW && iy < srcH {
+				gridBits[gridRow + x] = srcBits[iy * srcW + ix]
+			} else {
+				return .None
+			}
+			x += 1
+		}
+		y += 1
+	}
+	.Some(grid)
+}
+
+/// Computes the 4 outer corner `Point`s of a QR symbol given its ordered finder triplet.
+pub fun ComputeQrCorners(tl: FinderPattern, tr: FinderPattern, bl: FinderPattern, dim: I64) -> List[Point] {
+	let h = Homography.QuadToQuad(
+		3.5,
+		3.5,
+		dim as F64 - 3.5,
+		3.5,
+		dim as F64 - 3.5,
+		dim as F64 - 3.5,
+		3.5,
+		dim as F64 - 3.5,
+		tl.x,
+		tl.y,
+		tr.x,
+		tr.y,
+		tr.x - tl.x + bl.x,
+		tr.y - tl.y + bl.y,
+		bl.x,
+		bl.y,
+	)
+	let d = dim as F64
+	let c0 = h.Transform(0.0, 0.0)
+	let c1 = h.Transform(d, 0.0)
+	let c2 = h.Transform(d, d)
+	let c3 = h.Transform(0.0, d)
+	[c0, c1, c2, c3]
+}
